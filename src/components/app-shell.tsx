@@ -22,6 +22,7 @@ import {
   TrendingUp,
   UserRound,
   Users,
+  Vote,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -47,7 +48,8 @@ export type IconName =
   | "accounting"
   | "leaders"
   | "politicos"
-  | "economy";
+  | "economy"
+  | "electoral";
 
 const ICONS: Record<IconName, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -65,6 +67,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   leaders: IdCard,
   politicos: UserRound,
   economy: TrendingUp,
+  electoral: Vote,
 };
 
 export type NavItem = {
@@ -89,6 +92,7 @@ export function AppShell({
   areaLabel,
   orgName,
   banner,
+  headerExtra,
   children,
 }: {
   nav: NavItem[];
@@ -97,6 +101,8 @@ export function AppShell({
   orgName?: string | null;
   /** Server Component opcional que se pinta arriba del contenido. */
   banner?: React.ReactNode;
+  /** Campana u otros controles del encabezado (móvil y escritorio). */
+  headerExtra?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -207,7 +213,10 @@ export function AppShell({
           </div>
         </div>
         <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <ThemeToggle />
+          <div className="flex items-center gap-1.5">
+            <ThemeToggle />
+            {headerExtra}
+          </div>
           <form action="/auth/salir" method="post">
             <button
               type="submit"
@@ -259,6 +268,7 @@ export function AppShell({
           </button>
           <Logo compact />
           <div className="ml-auto flex items-center gap-2">
+            {headerExtra}
             <Gauge className="size-4 text-[var(--muted)]" />
             <span className="text-xs font-medium text-[var(--muted)]">{areaLabel}</span>
           </div>

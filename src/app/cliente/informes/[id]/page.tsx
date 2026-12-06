@@ -27,6 +27,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: data?.title ?? "Informe" };
 }
 
+type ReportRow = AiReport & {
+  surveys: {
+    id: string;
+    title: string;
+    geography: string | null;
+    status: string;
+    target_responses: number;
+  } | null;
+};
+
 export default async function InformePage({
   params,
   searchParams,
@@ -38,20 +48,66 @@ export default async function InformePage({
   const { org } = await searchParams;
   const viewer = await requireClientViewer();
   const organization = await resolveClientOrganization(viewer, org);
-  if (!organization) notFound();
-
   const supabase = await createClient();
   const readOnly = isClientReadOnly(viewer.profile.role) && !viewer.isCentralAdmin;
-  const canSend = (canManage(viewer.profile.role) || viewer.isCentralAdmin) && !readOnly;
-  const orgQs = viewer.isCentralAdmin ? organization.id : null;
 
-  const [{ data }, { data: politicoRows }, { data: shareRows }] = await Promise.all([
-    supabase
+  if (!organization && !readOnly) notFound();
+
+  let report: ReportRow | null = null;
+  if (organization) {
+    const { data } = await supabase
       .from("ai_reports")
       .select("*, surveys(id, title, geography, status, target_responses)")
       .eq("id", id)
       .eq("organization_id", organization.id)
-      .maybeSingle(),
+      .maybeSingle();
+    report = (data as ReportRow | null) ?? null;
+  } else {
+    const { data: mine } = await supabase
+      .from("politico_report_shares")
+      .select("report_id")
+      .eq("report_id", id)
+      .eq("politico_id", viewer.profile.id)
+      .maybeSingle();
+    if (!mine) notFound();
+    const { data } = await supabase
+      .from("ai_reports")
+      .select("*, surveys(id, title, geography, status, target_responses)")
+      .eq("id", id)
+      .maybeSingle();
+    report = (data as ReportRow | null) ?? null;
+  }
+
+  if (!report) notFound();
+
+  if (readOnly && organization) {
+    const { data: mine } = await supabase
+      .from("politico_report_shares")
+      .select("report_id")
+      .eq("report_id", id)
+      .eq("politico_id", viewer.profile.id)
+      .maybeSingle();
+    if (!mine) notFound();
+  }
+
+  const orgId = organization?.id ?? report.organization_id;
+  let organizationName = organization?.name ?? "Consulta";
+  if (!organization) {
+    const { data: orgRow } = await supabase
+      .from("organizations")
+      .select("name")
+      .eq("id", report.organization_id)
+      .maybeSingle();
+    if (orgRow?.name) organizationName = orgRow.name;
+  }
+
+  const canSend =
+    Boolean(organization) &&
+    (canManage(viewer.profile.role) || viewer.isCentralAdmin) &&
+    !readOnly;
+  const orgQs = viewer.isCentralAdmin ? orgId : null;
+
+  const [{ data: politicoRows }, { data: shareRows }] = await Promise.all([
     canSend
       ? supabase
           .from("profiles")
@@ -65,29 +121,8 @@ export default async function InformePage({
       : Promise.resolve({ data: [] as { politico_id: string }[] }),
   ]);
 
-  if (!data) notFound();
-  const report = data as AiReport & {
-    surveys: {
-      id: string;
-      title: string;
-      geography: string | null;
-      status: string;
-      target_responses: number;
-    } | null;
-  };
-
-  if (readOnly) {
-    const { data: mine } = await supabase
-      .from("politico_report_shares")
-      .select("report_id")
-      .eq("report_id", id)
-      .eq("politico_id", viewer.profile.id)
-      .maybeSingle();
-    if (!mine) notFound();
-  }
-
   const politicos = ((politicoRows ?? []) as Pick<Profile, "id" | "full_name" | "organization_id">[])
-    .filter((p) => !p.organization_id || p.organization_id === organization.id)
+    .filter((p) => !p.organization_id || p.organization_id === orgId)
     .map((p) => ({ id: p.id, full_name: p.full_name, organization_id: p.organization_id }));
   const alreadySent = (shareRows ?? []).map((s) => s.politico_id);
 
@@ -115,7 +150,7 @@ export default async function InformePage({
       supabase
         .from("social_posts")
         .select("*")
-        .eq("organization_id", organization.id)
+        .eq("organization_id", orgId)
         .gte("published_at", new Date(`${addDays(today, -30)}T00:00:00-03:00`).toISOString())
         .order("id")
         .range(from, to),
@@ -152,7 +187,7 @@ export default async function InformePage({
                 <BarChart3 />
                 Resultados en vivo
               </ButtonLink>
-            ) : isRadar ? (
+            ) : isRadar && organization ? (
               <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
                 <BarChart3 />
                 Volver al radar
@@ -163,7 +198,7 @@ export default async function InformePage({
                 payload={{
                   title: report.title,
                   kindLabel,
-                  organizationName: organization.name,
+                  organizationName,
                   dateLabel,
                   audience: report.audience,
                   geography,
@@ -185,7 +220,7 @@ export default async function InformePage({
           </div>
         ) : null}
 
-        {canSend && report.status === "listo" && politicos.length ? (
+        {canSend && organization && report.status === "listo" && politicos.length ? (
           <div className="print-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <p className="mb-2 text-sm font-medium text-[var(--foreground)]">Enviar al perfil del político</p>
             <p className="mb-3 text-xs text-[var(--muted)]">
@@ -215,7 +250,7 @@ export default async function InformePage({
           <ReportDocument
             title={report.title}
             kindLabel={kindLabel}
-            organizationName={organization.name}
+            organizationName={organizationName}
             createdAt={report.created_at}
             audience={report.audience}
             geography={geography}

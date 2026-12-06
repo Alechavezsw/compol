@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { createUserViaGateway, toggleUserActiveViaGateway } from "@/lib/admin-users";
+import {
+  createUserViaGateway,
+  resetPasswordViaGateway,
+  toggleUserActiveViaGateway,
+} from "@/lib/admin-users";
 import { requireRole } from "@/lib/auth";
 import { pickOrgBrandColor } from "@/lib/org-visual";
 import { safeInternalPath, slugify } from "@/lib/utils";
@@ -231,6 +235,87 @@ export async function assignPoliticoOrgAction(
   revalidatePath(`/admin/politicos/${id}`);
   revalidatePath("/admin/usuarios");
   return { ok: "Organización actualizada." };
+}
+
+export async function resetPoliticoPasswordAction(
+  _prev: ActionState & { password?: string | null; email?: string | null },
+  formData: FormData,
+): Promise<ActionState & { password?: string | null; email?: string | null }> {
+  await requireRole(["super_admin"]);
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { error: "Falta el usuario." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id, role")
+    .eq("id", id)
+    .maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo se puede regenerar la clave de un perfil Político desde acá." };
+  }
+
+  const result = await resetPasswordViaGateway({ id });
+  if (result.error) return { error: result.error };
+
+  revalidatePath(`/admin/politicos/${id}`);
+  return {
+    ok: "Contraseña regenerada. Copiala ahora: no se vuelve a mostrar.",
+    password: result.password,
+    email: result.email,
+  };
+}
+
+export async function sendExistingReportToPoliticoAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { profile: admin } = await requireRole(["super_admin"]);
+
+  const politicoId = String(formData.get("politico_id") ?? "");
+  const reportId = String(formData.get("report_id") ?? "");
+  if (!politicoId || !reportId) return { error: "Elegí el informe a enviar." };
+
+  const supabase = await createClient();
+  const [{ data: politico }, { data: report }] = await Promise.all([
+    supabase.from("profiles").select("id, role, organization_id").eq("id", politicoId).maybeSingle(),
+    supabase
+      .from("ai_reports")
+      .select("id, title, status, organization_id")
+      .eq("id", reportId)
+      .maybeSingle(),
+  ]);
+
+  if (!politico || politico.role !== "politico") return { error: "Perfil político inválido." };
+  if (!report || report.status !== "listo") return { error: "Solo se pueden enviar informes listos." };
+  if (politico.organization_id && politico.organization_id !== report.organization_id) {
+    return { error: "Ese informe es de otra organización. Asigná la org del político o elegí otro informe." };
+  }
+
+  const sentAt = new Date().toISOString();
+  const { error } = await supabase.from("politico_report_shares").upsert(
+    {
+      report_id: report.id,
+      politico_id: politico.id,
+      sent_by: admin.id,
+      sent_at: sentAt,
+    },
+    { onConflict: "report_id,politico_id" },
+  );
+  if (error) return { error: `No se pudo enviar: ${error.message}` };
+
+  await supabase.from("notifications").insert({
+    user_id: politico.id,
+    kind: "report_shared",
+    title: "Nuevo informe para tu lectura",
+    body: report.title,
+    href: `/cliente/informes/${report.id}`,
+    meta: { report_id: report.id },
+  });
+
+  revalidatePath(`/admin/politicos/${politico.id}`);
+  revalidatePath("/cliente/informes");
+  return { ok: "Informe enviado al perfil del político." };
 }
 
 export async function toggleUserActiveAction(formData: FormData) {

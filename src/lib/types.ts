@@ -228,6 +228,18 @@ export type PoliticoReportShare = {
   sent_at: string;
 }
 
+export type AppNotification = {
+  id: string;
+  user_id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  href: string | null;
+  read_at: string | null;
+  created_at: string;
+  meta: Record<string, unknown>;
+}
+
 export type ReportHighlight = {
   titulo: string;
   detalle: string;
@@ -466,6 +478,7 @@ export type Database = {
           FK<"sent_by", "profiles">,
         ]
       >;
+      notifications: TableDef<AppNotification, [FK<"user_id", "profiles">]>;
       ai_calls: TableDef<
         AiCall,
         [FK<"organization_id", "organizations">, FK<"created_by", "profiles">]

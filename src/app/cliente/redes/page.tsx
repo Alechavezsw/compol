@@ -20,9 +20,11 @@ import {
 import { deleteSourceAction, deleteTrackerAction } from "./actions";
 import { persistMissingTopics } from "@/lib/social/persist-topics";
 import { createClient } from "@/lib/supabase/server";
-import { canManage, requireClientViewer } from "@/lib/auth";
+import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
 import { listOrganizationsForPicker, resolveClientOrganization } from "@/lib/admin-org";
 import { AdminOrgPicker } from "@/components/admin-org-picker";
+import { EmptyState } from "@/components/ui/misc";
+import { ButtonLink } from "@/components/ui/button";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { computeSocial, countCaptured, moodLabel } from "@/lib/social/analytics";
 import { signed } from "@/lib/pulse";
@@ -73,6 +75,19 @@ export default async function RedesPage({
   const viewer = await requireClientViewer();
   const organization = await resolveClientOrganization(viewer, query.org);
   if (!organization) {
+    if (isClientReadOnly(viewer.profile.role) && !viewer.isCentralAdmin) {
+      return (
+        <EmptyState
+          title="Radar aún no disponible"
+          description="Cuando te asignen una organización vas a ver el radar acá. Mientras tanto, usá la biblioteca de informes."
+          action={
+            <ButtonLink href="/cliente/informes" variant="outline">
+              Ir a biblioteca
+            </ButtonLink>
+          }
+        />
+      );
+    }
     return (
       <AdminOrgPicker
         title="Radar de conversación"

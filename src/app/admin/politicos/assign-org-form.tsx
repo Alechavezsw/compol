@@ -21,7 +21,7 @@ export function AssignOrgForm({
       <input type="hidden" name="id" value={politicoId} />
       <Field
         label="Organización del perfil"
-        hint="Define qué encuestas, informes y radar ve este político en solo lectura."
+        hint="Opcional. Sirve para encuestas y radar propios; los informes se pueden enviar igual sin org."
       >
         <Select name="organization_id" defaultValue={currentOrgId ?? ""}>
           <option value="">Sin organización</option>

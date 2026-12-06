@@ -7,14 +7,40 @@ import { ButtonLink } from "@/components/ui/button";
 import { SurveyStatusBadge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
-import { requireOrganization } from "@/lib/auth";
+import { requireClientViewer } from "@/lib/auth";
+import { Card, CardContent } from "@/components/ui/card";
 import { formatDate, formatNumber } from "@/lib/utils";
 import type { Survey } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Encuestas" };
 
 export default async function EncuestasPage() {
-  const { organization, profile } = await requireOrganization(["org_admin", "org_analyst", "politico"]);
+  const viewer = await requireClientViewer(["org_admin", "org_analyst", "politico"]);
+  if (!viewer.organization) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Encuestas"
+          description="Cuando te asignen una organización, acá vas a ver los operativos vinculados."
+        />
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-[var(--muted)]">
+            Todavía no tenés organización. Mientras tanto, abrí la biblioteca de informes y el panel de
+            economía.
+          </CardContent>
+        </Card>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink href="/cliente/informes" variant="outline">
+            Biblioteca
+          </ButtonLink>
+          <ButtonLink href="/cliente/economia" variant="outline">
+            Economía
+          </ButtonLink>
+        </div>
+      </div>
+    );
+  }
+  const { organization, profile } = viewer;
   const supabase = await createClient();
 
   const [{ data: surveyRows }, { data: responseRows }, { data: questionRows }, { data: assignRows }, { data: projectRows }] =

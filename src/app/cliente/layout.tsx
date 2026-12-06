@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AppShell, type NavItem } from "@/components/app-shell";
-import { getSessionProfile, isClientReadOnly, requireOrganization, requireProfile } from "@/lib/auth";
+import { NotificationsBell } from "@/components/notifications-bell";
+import { getSessionProfile, isClientReadOnly, requireClientViewer, requireProfile } from "@/lib/auth";
+import { listNotificationsForUser } from "@/lib/notifications";
 import { CLIENT_ROLES } from "@/lib/types";
 import { isDemoMode } from "@/lib/demo/mode";
 import { DemoBanner } from "@/components/demo-banner";
@@ -19,6 +21,7 @@ const NAV_FULL: NavItem[] = [
   { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders" },
   { href: "/cliente/economia", label: "Economía", icon: "economy" },
+  { href: "/cliente/electoral", label: "Electoral", icon: "electoral" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai" },
   { href: "/cliente/redes", label: "Radar de conversación", icon: "social" },
   { href: "/cliente/equipo", label: "Equipo", icon: "users" },
@@ -30,6 +33,7 @@ const NAV_POLITICO: NavItem[] = [
   { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders" },
   { href: "/cliente/economia", label: "Economía", icon: "economy" },
+  { href: "/cliente/electoral", label: "Electoral", icon: "electoral" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai" },
   { href: "/cliente/redes", label: "Radar de conversación", icon: "social" },
 ];
@@ -44,6 +48,7 @@ const NAV_ADMIN_VIEW: NavItem[] = [
   { href: "/admin/encuestas", label: "Encuestas", icon: "surveys", section: "Operación" },
   { href: "/admin/resultados", label: "Resultados", icon: "results", section: "Mediciones" },
   { href: "/cliente/economia", label: "Economía", icon: "economy", section: "Mediciones" },
+  { href: "/cliente/electoral", label: "Electoral", icon: "electoral", section: "Mediciones" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai", section: "Mediciones" },
   { href: "/cliente/redes", label: "Radar", icon: "social", section: "Mediciones" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders", section: "Mediciones" },
@@ -76,15 +81,18 @@ export default async function ClienteLayout({ children }: { children: React.Reac
     );
   }
 
-  const { profile, organization } = await requireOrganization([...CLIENT_ROLES]);
+  const viewer = await requireClientViewer([...CLIENT_ROLES]);
+  const { profile, organization } = viewer;
   const readOnly = isClientReadOnly(profile.role);
+  const notifications = await listNotificationsForUser(profile.id);
 
   return (
     <AppShell
       nav={readOnly ? NAV_POLITICO : NAV_FULL}
       banner={isDemoMode() ? <DemoBanner /> : null}
       areaLabel={readOnly ? "Lectura política" : "Panel del cliente"}
-      orgName={organization.name}
+      orgName={organization?.name ?? (readOnly ? "Lectura personal" : null)}
+      headerExtra={<NotificationsBell items={notifications} />}
       user={{
         name: profile.full_name || "Usuario",
         email: profile.email,

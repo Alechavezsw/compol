@@ -771,13 +771,14 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
       focus: `radar:${days}`,
       created_by: profile.id,
     })
-    .select("id")
+    .select("id, title")
     .single();
 
   if (insertError || !report) {
     return { error: `No se pudo iniciar el informe: ${insertError?.message}` };
   }
 
+  let reportTitle = report.title;
   try {
     let generated;
     if (useLocalWriter) {
@@ -800,6 +801,7 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
       }
     }
 
+    reportTitle = generated.title;
     await supabase
       .from("ai_reports")
       .update({
@@ -834,14 +836,25 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
       .filter((t) => !t.organization_id || t.organization_id === organization.id)
       .map((t) => t.id);
     if (ok.length) {
+      const sentAt = new Date().toISOString();
       await supabase.from("politico_report_shares").upsert(
         ok.map((politico_id) => ({
           report_id: report.id,
           politico_id,
           sent_by: profile.id,
-          sent_at: new Date().toISOString(),
+          sent_at: sentAt,
         })),
         { onConflict: "report_id,politico_id" },
+      );
+      await supabase.from("notifications").insert(
+        ok.map((user_id) => ({
+          user_id,
+          kind: "report_shared",
+          title: "Nuevo informe del radar",
+          body: reportTitle,
+          href: `/cliente/informes/${report.id}`,
+          meta: { report_id: report.id },
+        })),
       );
       for (const pid of ok) revalidatePath(`/admin/politicos/${pid}`);
     }

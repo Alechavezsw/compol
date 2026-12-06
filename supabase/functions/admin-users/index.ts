@@ -131,6 +131,29 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (action === "reset_password") {
+      const id = String(body.id ?? "");
+      if (!UUID_RE.test(id)) return json({ error: "Usuario inválido." }, 400);
+
+      const { data: target } = await admin
+        .from("profiles")
+        .select("id, email, role, is_active")
+        .eq("id", id)
+        .maybeSingle();
+      if (!target) return json({ error: "No se encontró el usuario." }, 404);
+      if (!target.is_active) return json({ error: "El usuario está bloqueado. Reactivalo antes de regenerar la clave." }, 400);
+
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+      let password = "";
+      const bytes = crypto.getRandomValues(new Uint8Array(12));
+      for (const b of bytes) password += alphabet[b % alphabet.length];
+
+      const { error } = await admin.auth.admin.updateUserById(id, { password });
+      if (error) return json({ error: error.message }, 400);
+
+      return json({ ok: true, password, email: target.email });
+    }
+
     return json({ error: "Acción no reconocida." }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Error de administración.";

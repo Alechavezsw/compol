@@ -24,7 +24,79 @@ export default async function InformesPage({
 }) {
   const { encuesta, org } = await searchParams;
   const viewer = await requireClientViewer();
+  const { profile, isCentralAdmin } = viewer;
+  const readOnly = isClientReadOnly(profile.role) && !isCentralAdmin;
   const organization = await resolveClientOrganization(viewer, org);
+
+  if (!organization && !readOnly) {
+    return (
+      <AdminOrgPicker
+        title="Biblioteca de informes"
+        description="Elegí el organismo. Acá se generan los informes que después lee el Político."
+        nextPath="/cliente/informes"
+        organizations={await listOrganizationsForPicker()}
+      />
+    );
+  }
+
+  const supabase = await createClient();
+  const canGenerate = (canManage(profile.role) || isCentralAdmin) && Boolean(organization);
+
+  if (readOnly && !organization) {
+    const shareRows = await fetchAll<{ report_id: string; sent_at: string }>((from, to) =>
+      supabase
+        .from("politico_report_shares")
+        .select("report_id, sent_at")
+        .eq("politico_id", profile.id)
+        .order("sent_at", { ascending: false })
+        .order("report_id")
+        .range(from, to),
+    );
+    const reportIds = shareRows.map((s) => s.report_id);
+    const reportRows =
+      reportIds.length === 0
+        ? []
+        : await fetchAll<AiReport & { surveys: { title: string } | null }>((from, to) =>
+            supabase
+              .from("ai_reports")
+              .select("*, surveys(title)")
+              .in("id", reportIds)
+              .order("created_at", { ascending: false })
+              .order("id")
+              .range(from, to),
+          );
+    const reports = reportRows.map((r) => toLibraryReport(r, [profile.id]));
+
+    return (
+      <div className="space-y-7">
+        <PageHeader
+          eyebrow={
+            <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--muted)] uppercase">
+              Lectura política
+            </p>
+          }
+          title="Informes para tu lectura"
+          description="Documentos que te enviaron a tu perfil. No necesitás organización para leerlos."
+          actions={
+            <p className="text-sm text-[var(--muted)]">
+              <span className="display text-[28px] leading-none text-[var(--foreground)] tabular-nums">
+                {formatNumber(reports.length)}
+              </span>
+              <span className="mt-1 block text-[11px]">
+                {reports.length === 1 ? "informe" : "informes"} para vos
+              </span>
+            </p>
+          }
+        />
+        <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[color-mix(in_oklab,var(--primary-soft)_45%,var(--surface))] p-4 text-sm text-[var(--foreground)]">
+          <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
+          <p>Solo lectura. Cuando te manden un informe nuevo, también te llega una notificación.</p>
+        </div>
+        <ReportLibrary reports={reports} canDelete={false} canSend={false} />
+      </div>
+    );
+  }
+
   if (!organization) {
     return (
       <AdminOrgPicker
@@ -35,10 +107,6 @@ export default async function InformesPage({
       />
     );
   }
-  const { profile, isCentralAdmin } = viewer;
-  const supabase = await createClient();
-  const readOnly = isClientReadOnly(profile.role) && !isCentralAdmin;
-  const canGenerate = canManage(profile.role) || isCentralAdmin;
 
   const [reportRows, { data: surveyRows }, responseRows, { data: politicoRows }, shareRows] =
     await Promise.all([

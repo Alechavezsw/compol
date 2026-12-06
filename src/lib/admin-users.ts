@@ -51,3 +51,10 @@ export async function createUserViaGateway(input: {
 export async function toggleUserActiveViaGateway(input: { id: string; next: boolean }) {
   return invokeAdminUsers<{ ok: true }>({ action: "toggle_active", ...input });
 }
+
+export async function resetPasswordViaGateway(input: { id: string }) {
+  return invokeAdminUsers<{ ok: true; password: string; email: string | null }>({
+    action: "reset_password",
+    ...input,
+  });
+}

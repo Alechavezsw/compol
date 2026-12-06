@@ -25,9 +25,10 @@ import { BcraSnapshotSection } from "@/components/economic/bcra-snapshot";
 import { PulseBoard } from "@/components/pulse/pulse-board";
 import { LiveRefresh } from "@/components/results/live-refresh";
 import { createClient } from "@/lib/supabase/server";
-import { isClientReadOnly, requireOrganization } from "@/lib/auth";
+import { isClientReadOnly, requireClientViewer, requireOrganization } from "@/lib/auth";
 import { loadSurveyData } from "@/lib/analytics";
 import { loadDashboard } from "@/lib/dashboard";
+import { listNotificationsForUser } from "@/lib/notifications";
 import { signed } from "@/lib/pulse";
 import { buildPulse } from "@/lib/pulse-build";
 import { moodLabel } from "@/lib/social/analytics";
@@ -48,11 +49,123 @@ export default async function ClienteDashboard({
 }: {
   searchParams: Promise<{ encuesta?: string | string[] }>;
 }) {
-  const { organization, profile } = await requireOrganization(["org_admin", "org_analyst", "politico"]);
+  const viewer = await requireClientViewer(["org_admin", "org_analyst", "politico"]);
+  const { profile, organization } = viewer;
   const firstName = profile.full_name.split(" ")[0] || "equipo";
   const readOnly = isClientReadOnly(profile.role);
   const { encuesta } = await searchParams;
   const selected = Array.isArray(encuesta) ? encuesta[0] : encuesta;
+
+  if (!organization) {
+    const [notifications, shares] = await Promise.all([
+      listNotificationsForUser(profile.id, 8),
+      (async () => {
+        const supabase = await createClient();
+        const { data } = await supabase
+          .from("politico_report_shares")
+          .select("sent_at, ai_reports(id, title)")
+          .eq("politico_id", profile.id)
+          .order("sent_at", { ascending: false })
+          .limit(6);
+        return data ?? [];
+      })(),
+    ]);
+    const unread = notifications.filter((n) => !n.read_at).length;
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-[28px] bg-[#07131c] px-6 py-7 text-slate-100 shadow-[0_28px_70px_-32px_rgba(7,30,45,0.55)] sm:px-8 sm:py-8">
+          <div className="pointer-events-none absolute -left-16 -top-20 size-64 rounded-full bg-sky-500/20 blur-3xl" />
+          <div className="pointer-events-none absolute -right-10 bottom-0 size-56 rounded-full bg-teal-400/20 blur-3xl" />
+          <div className="relative min-w-0">
+            <p className="text-[12px] font-semibold tracking-[0.18em] text-cyan-200/80 uppercase">
+              Lectura política
+            </p>
+            <h1 className="display mt-2 text-[34px] leading-none text-white sm:text-[42px]">
+              Hola, {firstName}
+            </h1>
+            <p className="mt-3 max-w-xl text-sm text-slate-400">
+              Tu panel personal. Los informes que te envíen aparecen acá y en la biblioteca; también te
+              avisamos con una notificación.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <ButtonLink href="/cliente/informes" className="h-11 bg-cyan-300 text-slate-950 hover:bg-cyan-200">
+                Ver biblioteca
+              </ButtonLink>
+              <ButtonLink href="/cliente/economia" variant="outline" className="h-11 border-white/20 bg-white/5 text-white hover:bg-white/10">
+                Economía BCRA
+              </ButtonLink>
+            </div>
+          </div>
+        </section>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <StatCard
+            label="Informes recibidos"
+            value={formatNumber(shares.length)}
+            icon={<Sparkles className="size-4" />}
+            hint="En tu biblioteca de lectura"
+            href="/cliente/informes"
+            tone="accent"
+          />
+          <StatCard
+            label="Sin leer"
+            value={formatNumber(unread)}
+            icon={<Activity className="size-4" />}
+            hint="Notificaciones nuevas"
+            tone="warning"
+          />
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Últimos informes</CardTitle>
+            <Link href="/cliente/informes" className="text-sm font-medium text-[var(--primary)] hover:underline">
+              Ver todos
+            </Link>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {shares.length === 0 ? (
+              <p className="py-6 text-center text-sm text-[var(--muted)]">
+                Todavía no te enviaron informes. Cuando lleguen, también vas a ver la campana arriba.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {shares.map((row) => {
+                  const report = row.ai_reports as { id: string; title: string } | null;
+                  if (!report) return null;
+                  return (
+                    <li key={report.id}>
+                      <Link
+                        href={`/cliente/informes/${report.id}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-3 py-2.5 transition-colors hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))]"
+                      >
+                        <span className="truncate font-medium text-[var(--foreground)]">{report.title}</span>
+                        <span className="shrink-0 text-xs text-[var(--muted)]">{formatDate(row.sent_at)}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <section aria-labelledby="economia-bcra" className="space-y-4 pt-2">
+          <h2 id="economia-bcra" className="sr-only">
+            Economía BCRA
+          </h2>
+          <Suspense
+            fallback={
+              <div className="h-40 animate-pulse rounded-[22px] border border-[var(--border)] bg-[var(--surface-2)]" />
+            }
+          >
+            <BcraSnapshotSection compact />
+          </Suspense>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

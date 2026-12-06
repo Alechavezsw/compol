@@ -1024,15 +1024,34 @@ async function shareReportWithPoliticos(
     .filter((t) => !t.organization_id || t.organization_id === organizationId)
     .map((t) => t.id);
   if (!ok.length) return;
+  const sentAt = new Date().toISOString();
   await supabase.from("politico_report_shares").upsert(
     ok.map((politico_id) => ({
       report_id: reportId,
       politico_id,
       sent_by: sentBy,
-      sent_at: new Date().toISOString(),
+      sent_at: sentAt,
     })),
     { onConflict: "report_id,politico_id" },
   );
+
+  const { data: report } = await supabase
+    .from("ai_reports")
+    .select("id, title, organization_id")
+    .eq("id", reportId)
+    .maybeSingle();
+  if (report) {
+    await supabase.from("notifications").insert(
+      ok.map((user_id) => ({
+        user_id,
+        kind: "report_shared",
+        title: "Nuevo informe para tu lectura",
+        body: report.title,
+        href: `/cliente/informes/${report.id}`,
+        meta: { report_id: report.id },
+      })),
+    );
+  }
 }
 
 export async function sendReportToPoliticosAction(
