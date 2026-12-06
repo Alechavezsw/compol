@@ -44,7 +44,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * cae al modelo de respaldo. Devuelve qué modelo terminó respondiendo para
  * dejarlo registrado en el informe.
  */
-async function generateWithFallback(
+export async function generateWithFallback(
   model: string,
   request: Omit<Parameters<GoogleGenAI["models"]["generateContent"]>[0], "model">,
 ): Promise<{ text: string; model: string }> {

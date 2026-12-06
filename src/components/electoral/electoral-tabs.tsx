@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, History, Landmark, Users, Vote } from "lucide-react";
+import { BarChart3, History, Landmark, Sparkles, Users, Vote } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const BASE = "/cliente/electoral";
@@ -18,6 +18,7 @@ const TABS = [
   { href: `${BASE}/historial`, label: "Historial", icon: History, activa: (p: string) => p.startsWith(`${BASE}/historial`) },
   { href: `${BASE}/padron`, label: "Padrón", icon: Users, activa: (p: string) => p.startsWith(`${BASE}/padron`) },
   { href: `${BASE}/encuestas`, label: "Encuestas", icon: BarChart3, activa: (p: string) => p.startsWith(`${BASE}/encuestas`) },
+  { href: `${BASE}/proyecciones`, label: "Proyecciones", icon: Sparkles, activa: (p: string) => p.startsWith(`${BASE}/proyecciones`) },
 ];
 
 /** Navegación interna del módulo (equivale a las pestañas "Constitución / Territorios" del portal de referencia). */

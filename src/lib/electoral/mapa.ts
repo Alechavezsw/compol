@@ -13,6 +13,7 @@ import {
   type CargoMunicipalId,
   type MunicipalesRaw,
 } from "./municipales";
+import type { Proyeccion } from "./proyeccion";
 import type { EspacioKey, Territorio } from "./types";
 
 /** Casco urbano del Gran San Juan: el mapa lo acerca en un encuadre aparte. Coincide con mapa.json. */
@@ -139,6 +140,38 @@ export function mapaDeMunicipales(
   const leyenda = [...ganados.values()]
     .sort((a, b) => b.n - a.n)
     .map((x) => ({ color: x.color, label: `${x.label} (${x.n} ${etiqueta.toLowerCase().includes("intendente") ? "intendencias" : "departamentos"})` }));
+  return { datos, leyenda };
+}
+
+/**
+ * Mapa de la proyección: cada departamento se pinta con el espacio favorito y la intensidad indica la
+ * probabilidad de que gane (los más disputados se ven claros).
+ */
+export function mapaDeProyeccion(p: Proyeccion, hrefDe: (slug: string) => string): MapaDatos {
+  const datos: Record<string, MapaDepto> = {};
+  const ganados = new Map<EspacioKey, number>();
+  for (const d of p.deptos) {
+    const color = ESPACIOS[d.lider].color;
+    const control = d.bancas?.control ?? null;
+    datos[d.slug] = {
+      fill: color,
+      // Con menos de 40 % de probabilidad casi no hay favorito; con 95 % o más, color pleno.
+      opacidad: 0.4 + 0.6 * Math.min(1, Math.max(0, (d.probLider - 40) / 55)),
+      titulo: d.nombre,
+      lineas: [
+        { k: "Favorito", v: `${ESPACIOS[d.lider].label} · ${pct1(d.proy[d.lider])}`, color },
+        { k: "Segundo", v: `${ESPACIOS[d.segundo].label} · ${pct1(d.proy[d.segundo])}`, color: ESPACIOS[d.segundo].color },
+        { k: "Probabilidad", v: `${Math.round(d.probLider)} %` },
+        ...(d.ganador2023 ? [{ k: "Intendente 2023", v: ESPACIOS[d.ganador2023].label, color: ESPACIOS[d.ganador2023].color }] : []),
+        ...(d.bancas ? [{ k: `Concejo (${d.bancas.total})`, v: control ? `Mayoría ${ESPACIOS[control].label}` : "Sin mayoría propia" }] : []),
+      ],
+      href: hrefDe(d.slug),
+    };
+    ganados.set(d.lider, (ganados.get(d.lider) ?? 0) + 1);
+  }
+  const leyenda = [...ganados.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => ({ color: ESPACIOS[k].color, label: `${ESPACIOS[k].label} (${n})` }));
   return { datos, leyenda };
 }
 
