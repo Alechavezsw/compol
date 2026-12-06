@@ -237,6 +237,72 @@ export async function assignPoliticoOrgAction(
   return { ok: "Organización actualizada." };
 }
 
+/** Crea una organización de trabajo para el político y se la asigna. */
+export async function provisionPoliticoWorkspaceAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireRole(["super_admin"]);
+
+  const id = String(formData.get("id") ?? "");
+  const nameInput = String(formData.get("name") ?? "").trim();
+  if (!id) return { error: "Falta el político." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id, role, full_name, organization_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo aplica a un perfil Político." };
+  }
+  if (profile.organization_id) {
+    return { error: "Este perfil ya tiene organización. Podés cambiarla arriba." };
+  }
+
+  const name = nameInput || `Gabinete · ${profile.full_name || "Político"}`;
+  if (name.length < 3) return { error: "El nombre del espacio es demasiado corto." };
+
+  const base = slugify(name) || "politico";
+  let slug = base;
+  for (let i = 0; i < 5; i += 1) {
+    const { data: taken } = await supabase.from("organizations").select("id").eq("slug", slug).maybeSingle();
+    if (!taken) break;
+    slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  const { data: usedColors } = await supabase.from("organizations").select("brand_color");
+  const brand = pickOrgBrandColor(
+    (usedColors ?? []).map((r) => r.brand_color).filter((c): c is string => Boolean(c)),
+  );
+
+  const { data: org, error: orgError } = await supabase
+    .from("organizations")
+    .insert({
+      name,
+      slug,
+      type: "gobierno",
+      status: "activa",
+      brand_color: brand,
+      notes: `Espacio de trabajo del político ${profile.full_name || profile.id}`,
+    })
+    .select("id")
+    .single();
+  if (orgError || !org) {
+    return { error: `No se pudo crear el espacio: ${orgError?.message ?? "error"}` };
+  }
+
+  const { error } = await supabase.from("profiles").update({ organization_id: org.id }).eq("id", id);
+  if (error) return { error: `Se creó el espacio pero no se asignó: ${error.message}` };
+
+  revalidatePath("/admin/politicos");
+  revalidatePath(`/admin/politicos/${id}`);
+  revalidatePath("/admin/organizaciones");
+  revalidatePath("/admin/usuarios");
+  return { ok: "Espacio listo. Ya podés cargar encuestas, informes y el resto de servicios." };
+}
+
 export async function resetPoliticoPasswordAction(
   _prev: ActionState & { password?: string | null; email?: string | null },
   formData: FormData,

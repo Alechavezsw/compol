@@ -5,7 +5,6 @@ import {
   Building2,
   ClipboardList,
   MessagesSquare,
-  Plus,
   Radar,
   Sparkles,
   UserPlus,
@@ -20,7 +19,7 @@ import { Columns, Donut, TrendArea } from "@/components/charts/charts";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { addDays, dayKey, formatDayKey, todayKey } from "@/lib/stats";
-import { cn, formatDate, formatNumber } from "@/lib/utils";
+import { formatDate, formatNumber } from "@/lib/utils";
 import {
   ORG_STATUS_LABEL,
   ORG_TYPE_LABEL,
@@ -161,40 +160,20 @@ export default async function AdminDashboard() {
               seguir.
             </p>
           </div>
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <div className="flex flex-wrap gap-2">
             <Link
               href="/admin/organizaciones/nueva"
-              className={cn(
-                "group relative flex min-w-[200px] items-center gap-3 overflow-hidden rounded-2xl border border-white/15",
-                "bg-white/5 px-4 py-3.5 text-left backdrop-blur-sm transition-all duration-700",
-                "ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:border-cyan-200/35 hover:bg-white/10",
-              )}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-[13px] font-medium text-slate-200 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
             >
-              <span className="flex size-10 items-center justify-center rounded-xl bg-cyan-300/15 text-cyan-100 ring-1 ring-cyan-200/20 transition-colors group-hover:bg-cyan-300/25">
-                <Building2 className="size-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-white">Nueva organización</span>
-                <span className="mt-0.5 block text-[11px] text-slate-400">Dar de alta un cliente</span>
-              </span>
-              <Plus className="ml-auto size-4 shrink-0 text-white/40 transition-colors group-hover:text-cyan-100" />
+              <Building2 className="size-3.5 opacity-70" />
+              Nueva organización
             </Link>
             <Link
               href="/admin/usuarios/nuevo"
-              className={cn(
-                "group relative flex min-w-[200px] items-center gap-3 overflow-hidden rounded-2xl",
-                "bg-cyan-300 px-4 py-3.5 text-left text-slate-950 shadow-[0_18px_40px_-18px_rgba(103,232,249,0.85)]",
-                "transition-all duration-700 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:bg-cyan-200",
-              )}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-[13px] font-medium text-slate-200 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
             >
-              <span className="flex size-10 items-center justify-center rounded-xl bg-slate-950/10">
-                <UserPlus className="size-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold">Nuevo usuario</span>
-                <span className="mt-0.5 block text-[11px] text-slate-800/70">Admin, político o campo</span>
-              </span>
-              <Plus className="ml-auto size-4 shrink-0 opacity-50 transition-opacity group-hover:opacity-90" />
+              <UserPlus className="size-3.5 opacity-70" />
+              Nuevo usuario
             </Link>
           </div>
         </div>

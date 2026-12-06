@@ -9,16 +9,20 @@ import {
   Eye,
   IdCard,
   KeyRound,
+  LineChart,
   Plus,
   Radar,
   Send,
   Sparkles,
+  Target,
+  TrendingUp,
 } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { withOrg } from "@/lib/admin-org";
 import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { isDemoMode } from "@/lib/demo/mode";
+import { loadBcraSnapshot } from "@/lib/economic/bcra";
 import { Avatar, Progress, TableWrap, Td, Th } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/stat-card";
@@ -33,6 +37,7 @@ import { AssignOrgForm } from "../assign-org-form";
 import { RadarReportForm } from "./radar-report-form";
 import { ResetPasswordForm } from "./reset-password-form";
 import { SendReportForm, type ReadyReportOption } from "./send-report-form";
+import { ProvisionWorkspaceForm } from "./provision-workspace-form";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -42,6 +47,27 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 type ProfileRow = Profile & { organizations: { id: string; name: string; region: string | null } | null };
+
+function economicFocusFromBcra(snapshot: Awaited<ReturnType<typeof loadBcraSnapshot>> | null) {
+  if (!snapshot) {
+    return (
+      "Informe económico para lectura política: cruzar percepción económica de la encuesta con el " +
+      "contexto BCRA (dólar, inflación, reservas). Separar dato oficial de lectura de opinión."
+    );
+  }
+  const usd = snapshot.quotes.find((q) => q.code === "USD");
+  const infla = snapshot.monetary.find((m) => m.id === 28);
+  const rem = snapshot.monetary.find((m) => m.id === 29);
+  const parts = [
+    "Informe económico para lectura política.",
+    usd ? `Cotización USD de referencia: ${usd.rate}.` : null,
+    infla?.value != null ? `Inflación interanual BCRA: ${infla.value}%.` : null,
+    rem?.value != null ? `REM 12 meses: ${rem.value}%.` : null,
+    "Cruzar con percepción económica, prioridades y evaluación de gestión de la encuesta.",
+    "Dejar claro qué es dato oficial y qué es opinión.",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
 
 export default async function PoliticoPerfilPage({ params }: { params: Promise<{ id: string }> }) {
   await requireRole(["super_admin"]);
@@ -60,7 +86,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
   const orgName = politico.organizations?.name ?? null;
   const returnTo = `/admin/politicos/${id}`;
 
-  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes] =
+  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes, bcra] =
     await Promise.all([
       supabase.from("organizations").select("id, name").order("name"),
       orgId
@@ -98,6 +124,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             .eq("status", "listo")
             .order("created_at", { ascending: false })
             .limit(80),
+      loadBcraSnapshot().catch(() => null),
     ]);
 
   const surveys = (surveysRes.data ?? []) as Pick<
@@ -155,6 +182,11 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
     title: s.title,
     completed: counts.get(s.id) ?? 0,
   }));
+  const economicFocus = economicFocusFromBcra(bcra);
+  const estimateFocus =
+    "Estimación política a partir de la encuesta: intención de voto o preferencia si está, " +
+    "escenarios de piso/techo, indecisos, segmentos que mueven el resultado y qué no se puede afirmar " +
+    "con esta muestra. Separar dato medido de proyección.";
 
   return (
     <div className="space-y-7">
@@ -177,7 +209,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             <Avatar name={politico.full_name} src={politico.avatar_url} size={64} />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--primary)] uppercase">
-                Perfil político · solo lectura
+                Panel de producción · lectura del político
               </p>
               <h1 className="display mt-1 text-[34px] leading-none text-[var(--foreground)] sm:text-[40px]">
                 {politico.full_name || "Sin nombre"}
@@ -189,7 +221,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
               <p className="mt-3 text-sm text-[var(--foreground)]">
                 {orgName ? (
                   <>
-                    Organización:{" "}
+                    Espacio:{" "}
                     <Link
                       href={`/admin/organizaciones/${orgId}`}
                       className="font-medium text-[var(--primary)] hover:underline"
@@ -202,7 +234,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
                   </>
                 ) : (
                   <span className="text-[var(--muted)]">
-                    Sin organización · ya puede recibir informes y entrar a su panel
+                    Sin espacio todavía · crealo abajo para cargar encuestas y servicios
                   </span>
                 )}
               </p>
@@ -211,8 +243,8 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
           <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">
             <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
             <p>
-              Empezá enviándole informes listos. La organización es opcional: sirve para encuestas y radar
-              propios.
+              Acá producís encuestas, informes, economía, estimaciones y radar. Él lo ve en solo
+              lectura, con notificación cuando le llega algo.
             </p>
           </div>
         </div>
@@ -221,14 +253,31 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
       <div className="grid gap-4 xl:grid-cols-5">
         <Card className="xl:col-span-2">
           <CardHeader>
-            <CardTitle>Organización (opcional)</CardTitle>
+            <CardTitle>{orgId ? "Organización" : "Activar espacio de trabajo"}</CardTitle>
           </CardHeader>
-          <CardContent className="pt-4">
-            <AssignOrgForm
-              politicoId={politico.id}
-              organizations={(orgOptions ?? []) as { id: string; name: string }[]}
-              currentOrgId={orgId}
-            />
+          <CardContent className="space-y-6 pt-4">
+            {!orgId ? (
+              <>
+                <ProvisionWorkspaceForm
+                  politicoId={politico.id}
+                  defaultName={`Gabinete · ${politico.full_name || "Político"}`}
+                />
+                <div className="border-t border-[var(--border)] pt-4">
+                  <p className="mb-3 text-xs text-[var(--muted)]">O vinculá una organización existente:</p>
+                  <AssignOrgForm
+                    politicoId={politico.id}
+                    organizations={(orgOptions ?? []) as { id: string; name: string }[]}
+                    currentOrgId={orgId}
+                  />
+                </div>
+              </>
+            ) : (
+              <AssignOrgForm
+                politicoId={politico.id}
+                organizations={(orgOptions ?? []) as { id: string; name: string }[]}
+                currentOrgId={orgId}
+              />
+            )}
           </CardContent>
         </Card>
 
@@ -237,14 +286,14 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             label="Encuestas"
             value={formatNumber(surveys.length)}
             icon={<ClipboardList className="size-4" />}
-            hint={orgId ? "Operativos de su organización" : "Asigná org para cargar"}
+            hint={orgId ? "Operativos del espacio" : "Activá el espacio para cargar"}
             href={orgQs ? withOrg("/cliente/encuestas", orgQs) : undefined}
           />
           <StatCard
             label="Informes enviados"
             value={formatNumber(sharedReports.length)}
             icon={<Sparkles className="size-4" />}
-            hint="En el perfil de lectura"
+            hint="En su biblioteca de lectura"
             href="/cliente/informes"
             tone="accent"
           />
@@ -252,7 +301,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             label="Radar"
             value={formatNumber(postsCount.count ?? 0)}
             icon={<Radar className="size-4" />}
-            hint={orgId ? "Notas clasificadas" : "Asigná org para cargar"}
+            hint={orgId ? "Notas clasificadas" : "Activá el espacio para cargar"}
             href={orgQs ? withOrg("/cliente/redes", orgQs) : undefined}
             tone="warning"
           />
@@ -260,7 +309,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             label="Dirigentes"
             value={formatNumber(dirigentesCount.count ?? 0)}
             icon={<IdCard className="size-4" />}
-            hint={orgId ? "Banco de imagen" : "Asigná org para cargar"}
+            hint={orgId ? "Banco de imagen" : "Activá el espacio para cargar"}
             href={orgQs ? withOrg("/cliente/dirigentes", orgQs) : undefined}
             tone="success"
           />
@@ -270,11 +319,10 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
       <section aria-labelledby="acceso-rapido" className="space-y-4">
         <div>
           <h2 id="acceso-rapido" className="display text-2xl text-[var(--foreground)]">
-            Empezar acá
+            Entrega y acceso
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Enviá un informe listo y regenerá la clave si hace falta. El político recibe notificación al
-            instante.
+            Enviá un informe listo o regenerá la clave. El político recibe notificación al instante.
           </p>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -304,95 +352,200 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
       </section>
 
       {orgId ? (
-        <section aria-labelledby="cargar-contenido" className="space-y-4">
-          <div>
-            <h2 id="cargar-contenido" className="display text-2xl text-[var(--foreground)]">
-              Cargar contenido de {orgName}
-            </h2>
-            <p className="mt-1 text-sm text-[var(--muted)]">
-              Encuestas, informes nuevos y radar de esta organización.
-            </p>
-          </div>
+        <>
+          <section aria-labelledby="servicios" className="space-y-4">
+            <div>
+              <h2 id="servicios" className="display text-2xl text-[var(--foreground)]">
+                Servicios de {orgName}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Encuestas, informes, estimaciones, economía, radar y dirigentes desde este panel.
+              </p>
+            </div>
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            <Card>
-              <CardHeader>
-                <CardTitle>Encuesta</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 pt-4">
-                <p className="text-sm text-[var(--muted)]">
-                  Creá un operativo nuevo para esta organización y después cargale el cuestionario.
-                </p>
-                <ButtonLink
-                  href={`/cliente/encuestas/nueva?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
-                  className="w-full"
-                >
-                  <Plus />
-                  Nueva encuesta
-                </ButtonLink>
-                <ButtonLink href={withOrg("/cliente/encuestas", orgQs)} variant="outline" className="w-full">
-                  <ClipboardList />
-                  Ver / editar existentes
-                </ButtonLink>
-              </CardContent>
-            </Card>
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Encuestas</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Creá el operativo, armá el cuestionario y seguí el avance. Los resultados alimentan
+                    informes y estimaciones.
+                  </p>
+                  <ButtonLink
+                    href={`/cliente/encuestas/nueva?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
+                    className="w-full"
+                  >
+                    <Plus />
+                    Nueva encuesta
+                  </ButtonLink>
+                  <ButtonLink href={withOrg("/cliente/encuestas", orgQs)} variant="outline" className="w-full">
+                    <ClipboardList />
+                    Ver / editar existentes
+                  </ButtonLink>
+                  {surveys[0] ? (
+                    <ButtonLink
+                      href={`/cliente/encuestas/${surveys[0].id}/resultados`}
+                      variant="outline"
+                      className="w-full"
+                    >
+                      <BarChart3 />
+                      Resultados de la última
+                    </ButtonLink>
+                  ) : null}
+                </CardContent>
+              </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Generar informe</CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <ReportForm
-                  surveys={reportSurveys}
-                  writer={writer}
-                  organizationId={orgId}
-                  returnTo={returnTo}
-                  defaultPoliticoId={politico.id}
-                />
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Radar</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-6 pt-4">
-                <ImportPanel organizationId={orgId} />
-                <div className="border-t border-[var(--border)] pt-4">
-                  <RadarReportForm
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Informe general</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <ReportForm
+                    surveys={reportSurveys}
+                    writer={writer}
                     organizationId={orgId}
                     returnTo={returnTo}
-                    politicoId={politico.id}
+                    defaultPoliticoId={politico.id}
+                    compact
+                    submitLabel="Generar y enviar"
                   />
-                </div>
-                <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" className="w-full">
-                  <Radar />
-                  Abrir radar completo
-                </ButtonLink>
-              </CardContent>
-            </Card>
-          </div>
+                </CardContent>
+              </Card>
 
-          <div className="flex flex-wrap gap-2">
-            <ButtonLink href={withOrg("/cliente/informes", orgQs)} variant="outline" size="sm">
-              <Sparkles />
-              Biblioteca
-            </ButtonLink>
-            <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
-              <Radar />
-              Radar
-            </ButtonLink>
-            <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" size="sm">
-              <IdCard />
-              Dirigentes
-            </ButtonLink>
-            {surveys[0] ? (
-              <ButtonLink href={`/cliente/encuestas/${surveys[0].id}/resultados`} variant="outline" size="sm">
-                <BarChart3 />
-                Resultados
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Target className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Estimación según encuesta</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Proyección de escenarios (piso/techo, indecisos, segmentos) a partir de los casos
+                    relevados. Se manda a su perfil.
+                  </p>
+                  <ReportForm
+                    surveys={reportSurveys}
+                    writer={writer}
+                    organizationId={orgId}
+                    returnTo={returnTo}
+                    defaultPoliticoId={politico.id}
+                    defaultKind="comparativo"
+                    defaultAudience="Lectura política · escenarios"
+                    defaultFocus={estimateFocus}
+                    hideKind
+                    compact
+                    submitLabel="Generar estimación"
+                  />
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Informe económico</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Cruza la encuesta con el contexto BCRA (dólar, inflación, reservas) para una
+                    lectura económica política.
+                  </p>
+                  <ReportForm
+                    surveys={reportSurveys}
+                    writer={writer}
+                    organizationId={orgId}
+                    returnTo={returnTo}
+                    defaultPoliticoId={politico.id}
+                    defaultKind="ejecutivo"
+                    defaultAudience="Gabinete económico y político"
+                    defaultFocus={economicFocus}
+                    hideKind
+                    compact
+                    submitLabel="Generar informe económico"
+                  />
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Radar className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Radar de conversación</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-6 pt-4">
+                  <ImportPanel organizationId={orgId} />
+                  <div className="border-t border-[var(--border)] pt-4">
+                    <RadarReportForm
+                      organizationId={orgId}
+                      returnTo={returnTo}
+                      politicoId={politico.id}
+                    />
+                  </div>
+                  <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" className="w-full">
+                    <Radar />
+                    Abrir radar completo
+                  </ButtonLink>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <IdCard className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Dirigentes</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Banco de imagen y mediciones de dirigentes del espacio.
+                  </p>
+                  <ButtonLink
+                    href={`/cliente/dirigentes/nuevo?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
+                    className="w-full"
+                  >
+                    <Plus />
+                    Nuevo dirigente
+                  </ButtonLink>
+                  <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" className="w-full">
+                    <IdCard />
+                    Abrir banco
+                  </ButtonLink>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <ButtonLink href={withOrg("/cliente/informes", orgQs)} variant="outline" size="sm">
+                <Sparkles />
+                Biblioteca
               </ButtonLink>
-            ) : null}
-          </div>
+              <ButtonLink href="/cliente/economia" variant="outline" size="sm">
+                <LineChart />
+                Economía BCRA
+              </ButtonLink>
+              <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
+                <Radar />
+                Radar
+              </ButtonLink>
+              <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" size="sm">
+                <IdCard />
+                Dirigentes
+              </ButtonLink>
+            </div>
+          </section>
 
           <Card>
             <CardHeader>
@@ -409,7 +562,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             <CardContent className="pt-4">
               {surveys.length === 0 ? (
                 <p className="py-8 text-center text-sm text-[var(--muted)]">
-                  Todavía no hay encuestas. Creá la primera desde «Cargar contenido».
+                  Todavía no hay encuestas. Creá la primera en «Servicios».
                 </p>
               ) : (
                 <TableWrap>
@@ -475,18 +628,12 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
               )}
             </CardContent>
           </Card>
-        </section>
+        </>
       ) : (
         <Card>
-          <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-[var(--muted)]">
-              Para cargar encuestas o radar propios, asigná una organización. Mientras tanto, usá «Enviar
-              informe» con cualquier informe listo.
-            </p>
-            <ButtonLink href="/cliente/informes" variant="outline" size="sm">
-              <Sparkles />
-              Ir a la biblioteca
-            </ButtonLink>
+          <CardContent className="p-6 text-sm text-[var(--muted)]">
+            Creá o asigná un espacio arriba para habilitar encuestas, informes, estimaciones, radar y
+            dirigentes. Mientras tanto podés enviarle informes listos y regenerar la contraseña.
           </CardContent>
         </Card>
       )}
@@ -494,10 +641,10 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
       <section aria-labelledby="economia-perfil" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 id="economia-perfil" className="display text-2xl text-[var(--foreground)]">
-            Contexto económico
+            Contexto económico BCRA
           </h2>
           <ButtonLink href="/cliente/economia" variant="outline" size="sm">
-            Abrir panel BCRA
+            Abrir panel completo
           </ButtonLink>
         </div>
         <Suspense
@@ -519,7 +666,8 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
         <CardContent className="pt-4">
           {sharedReports.length === 0 ? (
             <p className="py-8 text-center text-sm text-[var(--muted)]">
-              Todavía no le mandaron informes. Usá «Enviar informe» arriba o generá uno nuevo.
+              Todavía no le mandaron informes. Generá una estimación, un informe económico o enviá uno
+              listo.
             </p>
           ) : (
             <ul className="space-y-3">

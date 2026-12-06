@@ -765,12 +765,23 @@ export async function createDirigenteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede crear dirigentes." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para el dirigente." };
 
   const name = String(formData.get("name") ?? "").trim();
   const role = String(formData.get("role") ?? "").trim() || null;
   const affiliation = String(formData.get("affiliation") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const back =
+    safePoliticoProfilePath(String(formData.get("volver") ?? "")) ??
+    (viewer.isCentralAdmin ? `/cliente/dirigentes?org=${organization.id}` : "/cliente/dirigentes");
 
   if (name.length < 3) return { error: "Ingresá el nombre del dirigente." };
 
@@ -783,7 +794,7 @@ export async function createDirigenteAction(
       role,
       affiliation,
       notes,
-      created_by: profile.id,
+      created_by: viewer.profile.id,
     })
     .select("id")
     .single();
@@ -791,6 +802,11 @@ export async function createDirigenteAction(
   if (error || !data) return { error: `No se pudo crear la ficha: ${error?.message}` };
 
   revalidatePath("/cliente/dirigentes");
+  revalidatePath("/admin/politicos");
+  if (safePoliticoProfilePath(String(formData.get("volver") ?? ""))) {
+    revalidatePath(back);
+    redirect(back);
+  }
   redirect(`/cliente/dirigentes/${data.id}`);
 }
 
