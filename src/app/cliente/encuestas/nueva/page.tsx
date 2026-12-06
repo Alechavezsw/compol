@@ -7,6 +7,7 @@ import { homePathFor, requireClientViewer } from "@/lib/auth";
 import { listOrganizationsForPicker, resolveClientOrganization } from "@/lib/admin-org";
 import { AdminOrgPicker } from "@/components/admin-org-picker";
 import { createClient } from "@/lib/supabase/server";
+import { safePoliticoProfilePath } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Nueva encuesta" };
 
@@ -53,7 +54,7 @@ export default async function NuevaEncuestaPage({
   const count = new Map<string, number>();
   for (const q of questions ?? []) count.set(q.survey_id, (count.get(q.survey_id) ?? 0) + 1);
 
-  const returnTo = volver?.startsWith("/admin/politicos/") ? volver : undefined;
+  const returnTo = safePoliticoProfilePath(volver) ?? undefined;
 
   return (
     <div className="mx-auto max-w-2xl space-y-7">

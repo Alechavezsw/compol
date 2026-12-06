@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { UserForm } from "./user-form";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
+import { safeInternalPath } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Nuevo usuario" };
 
@@ -38,7 +39,10 @@ export default async function NuevoUsuarioPage({
             organizations={(data ?? []) as { id: string; name: string }[]}
             defaultRole={role}
             defaultOrganization={org ?? ""}
-            returnTo={volver?.startsWith("/admin/") ? volver : undefined}
+            returnTo={(() => {
+              const path = safeInternalPath(volver);
+              return path?.startsWith("/admin/") ? path : undefined;
+            })()}
           />
         </CardContent>
       </Card>

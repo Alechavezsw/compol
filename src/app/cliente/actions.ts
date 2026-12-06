@@ -18,6 +18,7 @@ import { STATUS_FLOW, isExpired } from "@/lib/survey-status";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { computeSocial, socialBriefing } from "@/lib/social/analytics";
 import { addDays, todayKey } from "@/lib/stats";
+import { politicoIdFromReturnPath, safePoliticoProfilePath } from "@/lib/utils";
 import type { SocialPost } from "@/lib/types";
 import type {
   QuestionLogic,
@@ -246,10 +247,8 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
 
   revalidatePath("/cliente/encuestas");
   revalidatePath("/admin/politicos");
-  const back = String(formData.get("volver") ?? "").trim();
-  if (back.startsWith("/admin/politicos/")) {
-    redirect(back);
-  }
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  if (back) redirect(back);
   const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/encuestas/${data.id}${copyFrom ? `${orgQs ? `${orgQs}&` : "?"}aviso=copiado` : orgQs}`);
 }
@@ -986,17 +985,15 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
   }
 
   const shareIds = collectPoliticoShareIds(formData);
-  const back = String(formData.get("volver") ?? "").trim();
-  const fromPolitico = back.match(/^\/admin\/politicos\/([0-9a-f-]{36})$/i)?.[1];
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  const fromPolitico = politicoIdFromReturnPath(back);
   if (fromPolitico) shareIds.push(fromPolitico);
-  await shareReportWithPoliticos(supabase, report.id, shareIds, profile.id);
+  await shareReportWithPoliticos(supabase, report.id, shareIds, profile.id, organization.id);
 
   revalidatePath("/cliente/informes");
   revalidatePath("/admin/politicos");
   for (const pid of new Set(shareIds)) revalidatePath(`/admin/politicos/${pid}`);
-  if (back.startsWith("/admin/politicos/")) {
-    redirect(back);
-  }
+  if (back) redirect(back);
   const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/informes/${report.id}${orgQs}`);
 }
@@ -1013,15 +1010,19 @@ async function shareReportWithPoliticos(
   reportId: string,
   politicoIds: string[],
   sentBy: string,
+  organizationId: string,
 ) {
   const unique = [...new Set(politicoIds)];
   if (!unique.length) return;
   const { data: targets } = await supabase
     .from("profiles")
-    .select("id")
+    .select("id, organization_id")
     .eq("role", "politico")
     .in("id", unique);
-  const ok = (targets ?? []).map((t) => t.id);
+  // Misma org, o sin org (alta central pendiente de asignación).
+  const ok = (targets ?? [])
+    .filter((t) => !t.organization_id || t.organization_id === organizationId)
+    .map((t) => t.id);
   if (!ok.length) return;
   await supabase.from("politico_report_shares").upsert(
     ok.map((politico_id) => ({
@@ -1063,7 +1064,13 @@ export async function sendReportToPoliticosAction(
   if (!report) return { error: "No se encontró el informe." };
   if (report.status !== "listo") return { error: "Solo se pueden enviar informes listos." };
 
-  await shareReportWithPoliticos(supabase, reportId, politicoIds, viewer.profile.id);
+  await shareReportWithPoliticos(
+    supabase,
+    reportId,
+    politicoIds,
+    viewer.profile.id,
+    organization.id,
+  );
   revalidatePath("/cliente/informes");
   revalidatePath(`/cliente/informes/${reportId}`);
   revalidatePath("/admin/politicos");

@@ -28,6 +28,7 @@ async function requireRadarWriter(formData?: FormData): Promise<
 }
 import { computeSocial } from "@/lib/social/analytics";
 import { addDays, todayKey } from "@/lib/stats";
+import { politicoIdFromReturnPath, safePoliticoProfilePath } from "@/lib/utils";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   classifyPosts,
@@ -819,17 +820,19 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
     .getAll("politico_ids")
     .map((v) => String(v).trim())
     .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-  const back = String(formData.get("volver") ?? "").trim();
-  const fromPolitico = back.match(/^\/admin\/politicos\/([0-9a-f-]{36})$/i)?.[1];
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  const fromPolitico = politicoIdFromReturnPath(back);
   if (fromPolitico) shareIds.push(fromPolitico);
   if (shareIds.length) {
     const unique = [...new Set(shareIds)];
     const { data: targets } = await supabase
       .from("profiles")
-      .select("id")
+      .select("id, organization_id")
       .eq("role", "politico")
       .in("id", unique);
-    const ok = (targets ?? []).map((t) => t.id);
+    const ok = (targets ?? [])
+      .filter((t) => !t.organization_id || t.organization_id === organization.id)
+      .map((t) => t.id);
     if (ok.length) {
       await supabase.from("politico_report_shares").upsert(
         ok.map((politico_id) => ({
@@ -847,9 +850,7 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
   revalidatePath("/cliente/informes");
   revalidatePath("/cliente/redes");
   revalidatePath("/admin/politicos");
-  if (back.startsWith("/admin/politicos/")) {
-    redirect(back);
-  }
+  if (back) redirect(back);
   const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/informes/${report.id}${orgQs}`);
 }

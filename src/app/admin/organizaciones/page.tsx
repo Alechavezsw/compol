@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import type { Metadata } from "next";
-import { BarChart3, Building2, ClipboardList, IdCard, UserPlus } from "lucide-react";
+import { Building2, IdCard } from "lucide-react";
 import { PageHeader, EmptyState, TableWrap, Td, Th } from "@/components/ui/misc";
 import { Card, CardContent } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { OrgStatusBadge } from "@/components/ui/badge";
 import { OrgMark } from "@/components/org-mark";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { ORG_TYPE_LABEL, type Organization, type Survey } from "@/lib/types";
 import { updateOrganizationStatusAction } from "../actions";
-import { DeleteOrganizationButton } from "./delete-organization-button";
+import { OrgRowActions } from "./org-row-actions";
 
 export const metadata: Metadata = { title: "Organizaciones" };
 
@@ -95,15 +94,14 @@ export default async function OrganizacionesPage() {
                 </thead>
                 <tbody>
                   {orgs.map((o) => {
-                    const latest = latestSurveyByOrg.get(o.id);
-                    const politicoHref = `/admin/usuarios/nuevo?org=${o.id}&rol=politico&volver=${encodeURIComponent(`/admin/organizaciones/${o.id}`)}`;
+                    const latest = latestSurveyByOrg.get(o.id) ?? null;
                     return (
                       <tr
                         key={o.id}
                         className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-2)]"
                       >
                         <Td>
-                          <Link href={`/admin/organizaciones/${o.id}`} className="flex items-center gap-3 group">
+                          <Link href={`/admin/organizaciones/${o.id}`} className="group flex items-center gap-3">
                             <OrgMark
                               type={o.type}
                               brandColor={o.brand_color}
@@ -133,12 +131,11 @@ export default async function OrganizacionesPage() {
                         <Td>
                           <form action={updateOrganizationStatusAction} className="flex items-center gap-2">
                             <input type="hidden" name="id" value={o.id} />
-                            <OrgStatusBadge status={o.status} />
                             <select
                               name="status"
                               defaultValue={o.status}
-                              aria-label={`Cambiar estado de ${o.name}`}
-                              className="h-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--muted)]"
+                              aria-label={`Estado de ${o.name}`}
+                              className="h-8 max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground)]"
                             >
                               <option value="activa">Activa</option>
                               <option value="prueba">En prueba</option>
@@ -146,64 +143,14 @@ export default async function OrganizacionesPage() {
                             </select>
                             <button
                               type="submit"
-                              className="rounded-lg px-2 py-1 text-xs font-medium text-[var(--primary)] hover:underline"
+                              className="text-xs font-medium text-[var(--primary)] hover:underline"
                             >
-                              Aplicar
+                              Guardar
                             </button>
                           </form>
                         </Td>
-                        <Td>
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            <Link
-                              href={`/admin/organizaciones/${o.id}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--foreground)] hover:bg-[var(--surface-2)]"
-                            >
-                              Perfil
-                            </Link>
-                            <Link
-                              href={politicoHref}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_oklab,#b45309_30%,var(--border))] bg-[color-mix(in_oklab,#fef3c7_50%,transparent)] px-2 py-1.5 text-[11px] font-medium text-[#8a4b12] hover:bg-[color-mix(in_oklab,#fef3c7_80%,transparent)]"
-                              title="Alta de Político (lectura / marca personal)"
-                            >
-                              <IdCard className="size-3" />
-                              Político
-                            </Link>
-                            <Link
-                              href={`/admin/usuarios/nuevo?org=${o.id}&rol=org_admin&volver=${encodeURIComponent(`/admin/organizaciones/${o.id}`)}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--foreground)] hover:bg-[var(--surface-2)]"
-                            >
-                              <UserPlus className="size-3" />
-                              Admin
-                            </Link>
-                            {latest ? (
-                              <>
-                                <Link
-                                  href={`/cliente/encuestas/${latest.id}`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--foreground)] hover:bg-[var(--surface-2)]"
-                                  title={latest.title}
-                                >
-                                  <ClipboardList className="size-3" />
-                                  Encuesta
-                                </Link>
-                                <Link
-                                  href={`/cliente/encuestas/${latest.id}/resultados`}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary-soft)] px-2 py-1.5 text-[11px] font-medium text-[var(--primary)] hover:bg-[color-mix(in_oklab,var(--primary-soft)_80%,var(--primary))]"
-                                  title={`Resultados · ${latest.title}`}
-                                >
-                                  <BarChart3 className="size-3" />
-                                  Resultados
-                                </Link>
-                              </>
-                            ) : (
-                              <Link
-                                href={`/admin/organizaciones/${o.id}#encuestas`}
-                                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--muted)]"
-                              >
-                                Sin encuestas
-                              </Link>
-                            )}
-                            <DeleteOrganizationButton id={o.id} name={o.name} size="sm" />
-                          </div>
+                        <Td className="text-right">
+                          <OrgRowActions orgId={o.id} orgName={o.name} latestSurvey={latest} />
                         </Td>
                       </tr>
                     );
