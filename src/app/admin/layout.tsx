@@ -21,6 +21,7 @@ const NAV: NavItem[] = [
   { href: "/admin/proyectos", label: "Proyectos", icon: "projects", section: "Operación" },
   { href: "/admin/encuestas", label: "Encuestas", icon: "surveys", section: "Operación" },
   { href: "/admin/resultados", label: "Resultados", icon: "results", section: "Mediciones" },
+  { href: "/cliente/electoral", label: "Electoral", icon: "electoral", section: "Mediciones" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai", section: "Mediciones" },
   { href: "/cliente/redes", label: "Radar", icon: "social", section: "Mediciones" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders", section: "Mediciones" },
