@@ -1,0 +1,358 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import type { Metadata } from "next";
+import {
+  ArrowLeft,
+  BarChart3,
+  ClipboardList,
+  Eye,
+  IdCard,
+  Radar,
+  Sparkles,
+} from "lucide-react";
+import { requireRole } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { withOrg } from "@/lib/admin-org";
+import { Avatar, Progress, TableWrap, Td, Th } from "@/components/ui/misc";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatCard } from "@/components/stat-card";
+import { ButtonLink } from "@/components/ui/button";
+import { Badge, ReportStatusBadge, SurveyStatusBadge } from "@/components/ui/badge";
+import { formatDate, formatNumber } from "@/lib/utils";
+import { REPORT_KIND_LABEL, type AiReport, type Profile, type Survey } from "@/lib/types";
+import { AssignOrgForm } from "../assign-org-form";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data } = await supabase.from("profiles").select("full_name").eq("id", id).maybeSingle();
+  return { title: data?.full_name ? `Político · ${data.full_name}` : "Político" };
+}
+
+type ProfileRow = Profile & { organizations: { id: string; name: string; region: string | null } | null };
+
+export default async function PoliticoPerfilPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireRole(["super_admin"]);
+  const { id } = await params;
+  const supabase = await createClient();
+
+  const { data: profileRow } = await supabase
+    .from("profiles")
+    .select("*, organizations(id, name, region)")
+    .eq("id", id)
+    .eq("role", "politico")
+    .maybeSingle();
+  if (!profileRow) notFound();
+  const politico = profileRow as ProfileRow;
+  const orgId = politico.organization_id;
+  const orgName = politico.organizations?.name ?? null;
+
+  const [{ data: orgOptions }, surveysRes, reportsRes, postsCount, dirigentesCount] = await Promise.all([
+    supabase.from("organizations").select("id, name").order("name"),
+    orgId
+      ? supabase
+          .from("surveys")
+          .select("id, title, status, geography, target_responses, ends_at, updated_at")
+          .eq("organization_id", orgId)
+          .order("updated_at", { ascending: false })
+      : Promise.resolve({ data: [] as Survey[] }),
+    orgId
+      ? supabase
+          .from("ai_reports")
+          .select("id, title, kind, status, created_at, survey_id, audience")
+          .eq("organization_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] as AiReport[] }),
+    orgId
+      ? supabase.from("social_posts").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
+      : Promise.resolve({ count: 0 }),
+    orgId
+      ? supabase.from("dirigentes").select("id", { count: "exact", head: true }).eq("organization_id", orgId)
+      : Promise.resolve({ count: 0 }),
+  ]);
+
+  const surveys = (surveysRes.data ?? []) as Pick<
+    Survey,
+    "id" | "title" | "status" | "geography" | "target_responses" | "ends_at" | "updated_at"
+  >[];
+  const reports = (reportsRes.data ?? []) as Pick<
+    AiReport,
+    "id" | "title" | "kind" | "status" | "created_at" | "survey_id" | "audience"
+  >[];
+
+  const counts = new Map<string, number>();
+  if (orgId && surveys.length) {
+    const { data: responseRows } = await supabase
+      .from("responses")
+      .select("survey_id")
+      .eq("organization_id", orgId)
+      .eq("status", "completada");
+    for (const r of responseRows ?? []) {
+      counts.set(r.survey_id, (counts.get(r.survey_id) ?? 0) + 1);
+    }
+  }
+
+  const orgQs = orgId;
+
+  return (
+    <div className="space-y-7">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/admin/politicos"
+          className="inline-flex items-center gap-1.5 text-sm text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
+        >
+          <ArrowLeft className="size-4" />
+          Volver a políticos
+        </Link>
+        <Badge tone={politico.is_active ? "success" : "danger"}>
+          {politico.is_active ? "Activo" : "Bloqueado"}
+        </Badge>
+      </div>
+
+      <section className="relative overflow-hidden rounded-[28px] border border-[var(--border)] bg-[color-mix(in_oklab,var(--primary-soft)_35%,var(--surface))] px-6 py-7 sm:px-8">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <Avatar name={politico.full_name} src={politico.avatar_url} size={64} />
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--primary)] uppercase">
+                Perfil político · solo lectura
+              </p>
+              <h1 className="display mt-1 text-[34px] leading-none text-[var(--foreground)] sm:text-[40px]">
+                {politico.full_name || "Sin nombre"}
+              </h1>
+              <p className="mt-2 text-sm text-[var(--muted)]">
+                {politico.email}
+                {politico.phone ? ` · ${politico.phone}` : ""}
+              </p>
+              <p className="mt-3 text-sm text-[var(--foreground)]">
+                {orgName ? (
+                  <>
+                    Organización:{" "}
+                    <Link
+                      href={`/admin/organizaciones/${orgId}`}
+                      className="font-medium text-[var(--primary)] hover:underline"
+                    >
+                      {orgName}
+                    </Link>
+                    {politico.organizations?.region ? (
+                      <span className="text-[var(--muted)]"> · {politico.organizations.region}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  <span className="italic text-[var(--muted)]">Sin organización asignada</span>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">
+            <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
+            <p>
+              Esto es lo que el político ve en su panel: encuestas, biblioteca, radar y dirigentes, sin poder
+              editar operativos.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-5">
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <CardTitle>Asignación</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <AssignOrgForm
+              politicoId={politico.id}
+              organizations={(orgOptions ?? []) as { id: string; name: string }[]}
+              currentOrgId={orgId}
+            />
+          </CardContent>
+        </Card>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-2">
+          <StatCard
+            label="Encuestas"
+            value={formatNumber(surveys.length)}
+            icon={<ClipboardList className="size-4" />}
+            hint="Operativos de su organización"
+            href={orgQs ? withOrg("/cliente/encuestas", orgQs) : undefined}
+          />
+          <StatCard
+            label="Informes"
+            value={formatNumber(reports.length)}
+            icon={<Sparkles className="size-4" />}
+            hint="Biblioteca para lectura"
+            href={orgQs ? withOrg("/cliente/informes", orgQs) : undefined}
+            tone="accent"
+          />
+          <StatCard
+            label="Radar"
+            value={formatNumber(postsCount.count ?? 0)}
+            icon={<Radar className="size-4" />}
+            hint="Notas clasificadas"
+            href={orgQs ? withOrg("/cliente/redes", orgQs) : undefined}
+            tone="warning"
+          />
+          <StatCard
+            label="Dirigentes"
+            value={formatNumber(dirigentesCount.count ?? 0)}
+            icon={<IdCard className="size-4" />}
+            hint="Banco de imagen"
+            href={orgQs ? withOrg("/cliente/dirigentes", orgQs) : undefined}
+            tone="success"
+          />
+        </div>
+      </div>
+
+      {!orgId ? (
+        <Card>
+          <CardContent className="p-8 text-center text-sm text-[var(--muted)]">
+            Asigná una organización para cargar encuestas, informes y el resto de servicios en este perfil.
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href={withOrg("/cliente/informes", orgQs)} variant="outline" size="sm">
+              <Sparkles />
+              Biblioteca
+            </ButtonLink>
+            <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
+              <Radar />
+              Radar
+            </ButtonLink>
+            <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" size="sm">
+              <IdCard />
+              Dirigentes
+            </ButtonLink>
+            {surveys[0] ? (
+              <ButtonLink href={`/cliente/encuestas/${surveys[0].id}/resultados`} variant="outline" size="sm">
+                <BarChart3 />
+                Resultados
+              </ButtonLink>
+            ) : null}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Encuestas y resultados</CardTitle>
+              <Link
+                href={withOrg("/cliente/encuestas", orgQs)}
+                className="text-sm font-medium text-[var(--primary)] hover:underline"
+              >
+                Ver todas
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {surveys.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[var(--muted)]">
+                  Esta organización todavía no tiene encuestas.
+                </p>
+              ) : (
+                <TableWrap>
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr className="border-b border-[var(--border)]">
+                        <Th>Encuesta</Th>
+                        <Th>Estado</Th>
+                        <Th className="w-44">Avance</Th>
+                        <Th className="text-right">Acceso</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {surveys.map((s) => {
+                        const done = counts.get(s.id) ?? 0;
+                        const pct = s.target_responses ? (done / s.target_responses) * 100 : 0;
+                        return (
+                          <tr
+                            key={s.id}
+                            className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-2)]"
+                          >
+                            <Td>
+                              <p className="font-medium text-[var(--foreground)]">{s.title}</p>
+                              <p className="mt-0.5 text-xs text-[var(--muted)]">
+                                {s.geography ?? "Sin ámbito"} · actualizada {formatDate(s.updated_at)}
+                              </p>
+                            </Td>
+                            <Td>
+                              <SurveyStatusBadge status={s.status} endsAt={s.ends_at} />
+                            </Td>
+                            <Td>
+                              <div className="space-y-1">
+                                <Progress value={pct} />
+                                <p className="text-[11px] text-[var(--muted)] tabular-nums">
+                                  {formatNumber(done)}
+                                  {s.target_responses ? ` / ${formatNumber(s.target_responses)}` : ""}
+                                </p>
+                              </div>
+                            </Td>
+                            <Td className="text-right">
+                              <div className="flex flex-wrap justify-end gap-2">
+                                <Link
+                                  href={`/cliente/encuestas/${s.id}`}
+                                  className="text-sm font-medium text-[var(--primary)] hover:underline"
+                                >
+                                  Ficha
+                                </Link>
+                                <Link
+                                  href={`/cliente/encuestas/${s.id}/resultados`}
+                                  className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline"
+                                >
+                                  <BarChart3 className="size-3.5" />
+                                  Resultados
+                                </Link>
+                              </div>
+                            </Td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Informes de la biblioteca</CardTitle>
+              <Link
+                href={withOrg("/cliente/informes", orgQs)}
+                className="text-sm font-medium text-[var(--primary)] hover:underline"
+              >
+                Abrir biblioteca
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {reports.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[var(--muted)]">
+                  Todavía no hay informes generados para esta organización.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {reports.map((r) => (
+                    <li key={r.id}>
+                      <Link
+                        href={withOrg(`/cliente/informes/${r.id}`, orgQs)}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 transition-colors hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[var(--foreground)]">{r.title}</p>
+                          <p className="mt-0.5 text-xs text-[var(--muted)]">
+                            {REPORT_KIND_LABEL[r.kind]} · {formatDate(r.created_at)}
+                            {r.audience ? ` · ${r.audience}` : ""}
+                          </p>
+                        </div>
+                        <ReportStatusBadge status={r.status} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

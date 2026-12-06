@@ -197,9 +197,40 @@ export async function createUserAction(
 
   revalidatePath("/admin/usuarios");
   revalidatePath("/admin/encuestadores");
+  revalidatePath("/admin/politicos");
   if (organizationId) revalidatePath(`/admin/organizaciones/${organizationId}`);
   const back = safeInternalPath(String(formData.get("volver") ?? ""));
   redirect(back?.startsWith("/admin/") ? back : "/admin/usuarios");
+}
+
+export async function assignPoliticoOrgAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireRole(["super_admin"]);
+
+  const id = String(formData.get("id") ?? "");
+  const organizationId = String(formData.get("organization_id") ?? "") || null;
+  if (!id) return { error: "Falta el político." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase.from("profiles").select("id, role").eq("id", id).maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo se puede asignar organización a un perfil Político." };
+  }
+
+  if (organizationId) {
+    const { data: org } = await supabase.from("organizations").select("id").eq("id", organizationId).maybeSingle();
+    if (!org) return { error: "La organización no existe." };
+  }
+
+  const { error } = await supabase.from("profiles").update({ organization_id: organizationId }).eq("id", id);
+  if (error) return { error: `No se pudo guardar: ${error.message}` };
+
+  revalidatePath("/admin/politicos");
+  revalidatePath(`/admin/politicos/${id}`);
+  revalidatePath("/admin/usuarios");
+  return { ok: "Organización actualizada." };
 }
 
 export async function toggleUserActiveAction(formData: FormData) {

@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 
 const NAV: NavItem[] = [
   { href: "/admin", label: "Panel general", icon: "dashboard", exact: true, section: "Operación" },
+  { href: "/admin/politicos", label: "Políticos", icon: "politicos", section: "Operación" },
   { href: "/admin/organizaciones", label: "Organizaciones", icon: "orgs", section: "Operación" },
   { href: "/admin/usuarios", label: "Usuarios", icon: "users", section: "Operación" },
   { href: "/admin/encuestadores", label: "Encuestadores", icon: "field", section: "Operación" },

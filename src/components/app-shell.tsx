@@ -19,6 +19,7 @@ import {
   Radar,
   Receipt,
   Sparkles,
+  UserRound,
   Users,
   X,
   type LucideIcon,
@@ -43,7 +44,8 @@ export type IconName =
   | "social"
   | "billing"
   | "accounting"
-  | "leaders";
+  | "leaders"
+  | "politicos";
 
 const ICONS: Record<IconName, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -59,6 +61,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   billing: Receipt,
   accounting: Landmark,
   leaders: IdCard,
+  politicos: UserRound,
 };
 
 export type NavItem = {
