@@ -21,6 +21,7 @@ import { StatCard } from "@/components/stat-card";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, SurveyStatusBadge } from "@/components/ui/badge";
 import { FieldTrend } from "@/components/charts/charts";
+import { BcraSnapshotSection } from "@/components/economic/bcra-snapshot";
 import { PulseBoard } from "@/components/pulse/pulse-board";
 import { LiveRefresh } from "@/components/results/live-refresh";
 import { createClient } from "@/lib/supabase/server";
@@ -85,6 +86,19 @@ export default async function ClienteDashboard({
       <Suspense key={selected ?? "principal"} fallback={<DashboardFallback />}>
         <Territory selected={selected} />
       </Suspense>
+
+      <section aria-labelledby="economia-bcra" className="space-y-4 pt-2">
+        <h2 id="economia-bcra" className="sr-only">
+          Economía BCRA
+        </h2>
+        <Suspense
+          fallback={
+            <div className="h-40 animate-pulse rounded-[22px] border border-[var(--border)] bg-[var(--surface-2)]" />
+          }
+        >
+          <BcraSnapshotSection compact />
+        </Suspense>
+      </section>
 
       <section aria-labelledby="operativo" className="space-y-4 pt-4">
         <h2 id="operativo" className="display text-3xl text-[var(--foreground)]">

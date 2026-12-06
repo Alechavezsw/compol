@@ -18,16 +18,18 @@ const NAV_FULL: NavItem[] = [
   { href: "/cliente/proyectos", label: "Proyectos", icon: "projects" },
   { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders" },
+  { href: "/cliente/economia", label: "Economía", icon: "economy" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai" },
   { href: "/cliente/redes", label: "Radar de conversación", icon: "social" },
   { href: "/cliente/equipo", label: "Equipo", icon: "users" },
 ];
 
-/** Político: solo lectura política (tablero, resultados, radar, biblioteca). */
+/** Político: solo lectura política (tablero, resultados, radar, biblioteca, BCRA). */
 const NAV_POLITICO: NavItem[] = [
   { href: "/cliente", label: "Resumen", icon: "dashboard", exact: true },
   { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders" },
+  { href: "/cliente/economia", label: "Economía", icon: "economy" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai" },
   { href: "/cliente/redes", label: "Radar de conversación", icon: "social" },
 ];
@@ -41,6 +43,7 @@ const NAV_ADMIN_VIEW: NavItem[] = [
   { href: "/admin/proyectos", label: "Proyectos", icon: "projects", section: "Operación" },
   { href: "/admin/encuestas", label: "Encuestas", icon: "surveys", section: "Operación" },
   { href: "/admin/resultados", label: "Resultados", icon: "results", section: "Mediciones" },
+  { href: "/cliente/economia", label: "Economía", icon: "economy", section: "Mediciones" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai", section: "Mediciones" },
   { href: "/cliente/redes", label: "Radar", icon: "social", section: "Mediciones" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders", section: "Mediciones" },

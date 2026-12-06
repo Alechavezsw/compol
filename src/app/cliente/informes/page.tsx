@@ -13,7 +13,7 @@ import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { isDemoMode } from "@/lib/demo/mode";
 import { toLibraryReport } from "@/lib/reports/library";
 import { formatNumber } from "@/lib/utils";
-import { type AiReport, type Survey } from "@/lib/types";
+import { type AiReport, type Profile, type Survey } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Biblioteca de informes" };
 
@@ -40,33 +40,63 @@ export default async function InformesPage({
   const readOnly = isClientReadOnly(profile.role) && !isCentralAdmin;
   const canGenerate = canManage(profile.role) || isCentralAdmin;
 
-  const [reportRows, { data: surveyRows }, responseRows] = await Promise.all([
-    fetchAll<AiReport & { surveys: { title: string } | null }>((from, to) =>
+  const [reportRows, { data: surveyRows }, responseRows, { data: politicoRows }, shareRows] =
+    await Promise.all([
+      fetchAll<AiReport & { surveys: { title: string } | null }>((from, to) =>
+        supabase
+          .from("ai_reports")
+          .select("*, surveys(title)")
+          .eq("organization_id", organization.id)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       supabase
-        .from("ai_reports")
-        .select("*, surveys(title)")
+        .from("surveys")
+        .select("id, title")
         .eq("organization_id", organization.id)
-        .order("created_at", { ascending: false })
-        .order("id")
-        .range(from, to),
-    ),
-    supabase
-      .from("surveys")
-      .select("id, title")
-      .eq("organization_id", organization.id)
-      .order("updated_at", { ascending: false }),
-    fetchAll<{ survey_id: string }>((from, to) =>
+        .order("updated_at", { ascending: false }),
+      fetchAll<{ survey_id: string }>((from, to) =>
+        supabase
+          .from("responses")
+          .select("survey_id")
+          .eq("organization_id", organization.id)
+          .eq("status", "completada")
+          .order("id")
+          .range(from, to),
+      ),
       supabase
-        .from("responses")
-        .select("survey_id")
-        .eq("organization_id", organization.id)
-        .eq("status", "completada")
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
+        .from("profiles")
+        .select("id, full_name, organization_id")
+        .eq("role", "politico")
+        .eq("is_active", true)
+        .order("full_name"),
+      fetchAll<{ report_id: string; politico_id: string }>((from, to) =>
+        supabase
+          .from("politico_report_shares")
+          .select("report_id, politico_id")
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
 
-  const reports = reportRows.map(toLibraryReport);
+  const sharedByReport = new Map<string, string[]>();
+  for (const s of shareRows) {
+    const list = sharedByReport.get(s.report_id) ?? [];
+    list.push(s.politico_id);
+    sharedByReport.set(s.report_id, list);
+  }
+
+  const sharedToMe = new Set(
+    shareRows.filter((s) => s.politico_id === profile.id).map((s) => s.report_id),
+  );
+
+  let visibleRows = reportRows;
+  if (readOnly) {
+    visibleRows = reportRows.filter((r) => sharedToMe.has(r.id));
+  }
+
+  const reports = visibleRows.map((r) => toLibraryReport(r, sharedByReport.get(r.id) ?? []));
   const counts = new Map<string, number>();
   for (const r of responseRows) counts.set(r.survey_id, (counts.get(r.survey_id) ?? 0) + 1);
 
@@ -76,10 +106,12 @@ export default async function InformesPage({
     completed: counts.get(s.id) ?? 0,
   }));
 
+  const politicos = ((politicoRows ?? []) as Pick<Profile, "id" | "full_name" | "organization_id">[])
+    .filter((p) => !p.organization_id || p.organization_id === organization.id)
+    .map((p) => ({ id: p.id, full_name: p.full_name, organization_id: p.organization_id }));
+
   const writer = isGeminiConfigured() ? "gemini" : isDemoMode() ? "local" : "missing";
 
-  // Solo el último intento cuenta: si Gemini ya volvió a responder ok, no
-  // seguimos mostrando el aviso de un error de crédito anterior.
   const { data: lastGeminiCall } = await supabase
     .from("ai_calls")
     .select("status, error_message")
@@ -104,8 +136,8 @@ export default async function InformesPage({
         title={readOnly ? "Informes para tu lectura" : "Biblioteca de informes"}
         description={
           readOnly
-            ? "Documentos preparados por el equipo técnico: lectura detallada, mapas y resultados al día."
-            : "Acá se generan los informes que después ve el Político en solo lectura: con mapa, gráficos y datos en vivo."
+            ? "Documentos que te enviaron: lectura detallada, mapas y resultados al día."
+            : "Generá informes y mandalos al perfil del Político. Él los ve en solo lectura."
         }
         actions={
           <p className="text-sm text-[var(--muted)]">
@@ -113,7 +145,8 @@ export default async function InformesPage({
               {formatNumber(reports.length)}
             </span>
             <span className="mt-1 block text-[11px]">
-              {reports.length === 1 ? "informe guardado" : "informes guardados"}
+              {reports.length === 1 ? "informe" : "informes"}
+              {readOnly ? " para vos" : " en la biblioteca"}
             </span>
           </p>
         }
@@ -123,8 +156,7 @@ export default async function InformesPage({
         <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[color-mix(in_oklab,var(--primary-soft)_45%,var(--surface))] p-4 text-sm text-[var(--foreground)]">
           <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
           <p>
-            Modo solo lectura. Si necesitás un informe nuevo o más detalle, pedíselo a quien administra el
-            operativo.
+            Solo lectura. Acá aparecen los informes que la consultora te mandó al perfil.
           </p>
         </div>
       ) : null}
@@ -142,7 +174,9 @@ export default async function InformesPage({
           <ReportLibrary
             reports={reports}
             canDelete={canGenerate}
-            orgId={isCentralAdmin ? organization.id : null}
+            canSend={canGenerate}
+            orgId={organization.id}
+            politicos={politicos}
           />
         </div>
 
@@ -156,14 +190,14 @@ export default async function InformesPage({
             </CardHeader>
             <CardContent className="pt-4">
               <p className="mb-4 text-xs leading-relaxed text-[var(--muted)]">
-                Sale con tapa, hallazgos, gráficos, mapa territorial y enlace a resultados en vivo. El
-                Político lo ve en la biblioteca sin poder editarlo.
+                Podés mandarlo al perfil de un político en el mismo paso. Él lo ve sin poder editarlo.
               </p>
               <ReportForm
                 surveys={surveys}
                 defaultSurveyId={encuesta}
                 writer={writer}
                 organizationId={organization.id}
+                politicos={politicos}
               />
             </CardContent>
           </Card>

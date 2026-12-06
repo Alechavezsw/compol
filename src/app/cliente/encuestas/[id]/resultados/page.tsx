@@ -214,7 +214,9 @@ export default async function ResultadosPage({
               </a>
             ) : null}
             {(profile.role === "org_admin" || isCentralAdmin) && hasAnyData ? (
-              <ButtonLink href={`/cliente/informes?encuesta=${id}`}>
+              <ButtonLink
+                href={`/cliente/informes?encuesta=${id}${isCentralAdmin ? `&org=${data.survey.organization_id}` : ""}`}
+              >
                 <Sparkles />
                 Generar informe
               </ButtonLink>

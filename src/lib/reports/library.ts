@@ -1,3 +1,4 @@
+import { humanizeAiError } from "@/lib/ai/errors";
 import { REPORT_KIND_LABEL, type AiReport, type ReportKind, type ReportStatus } from "@/lib/types";
 
 export type ReportOrigin = "radar" | "encuesta";
@@ -14,6 +15,7 @@ export type LibraryReport = {
   highlights: AiReport["highlights"];
   errorMessage: string | null;
   haystack: string;
+  sharedWith: string[];
 };
 
 export function isRadarReport(report: Pick<AiReport, "survey_id" | "focus">) {
@@ -22,6 +24,7 @@ export function isRadarReport(report: Pick<AiReport, "survey_id" | "focus">) {
 
 export function toLibraryReport(
   report: AiReport & { surveys: { title: string } | null },
+  sharedWith: string[] = [],
 ): LibraryReport {
   const origin: ReportOrigin = isRadarReport(report) ? "radar" : "encuesta";
   const originLabel =
@@ -39,7 +42,8 @@ export function toLibraryReport(
     audience: report.audience,
     createdAt: report.created_at,
     highlights: report.highlights ?? [],
-    errorMessage: report.error_message,
+    errorMessage: report.error_message ? humanizeAiError(report.error_message) : null,
+    sharedWith,
     haystack: [
       report.title,
       originLabel,

@@ -24,9 +24,13 @@ const METHODS = {
 export function SurveyForm({
   surveys,
   projects,
+  organizationId,
+  returnTo,
 }: {
   surveys: { id: string; title: string; questions: number }[];
   projects: { id: string; name: string }[];
+  organizationId?: string;
+  returnTo?: string;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createSurveyAction, {});
   const [channel, setChannel] = useState<keyof typeof METHODS>("campo");
@@ -35,6 +39,8 @@ export function SurveyForm({
 
   return (
     <form action={formAction} className="space-y-5">
+      {organizationId ? <input type="hidden" name="org" value={organizationId} /> : null}
+      {returnTo ? <input type="hidden" name="volver" value={returnTo} /> : null}
       <Field label="Título del relevamiento">
         <Input name="title" required minLength={5} maxLength={160} autoFocus placeholder="Percepción Ciudadana — Ola 4 (Noviembre 2026)" />
       </Field>

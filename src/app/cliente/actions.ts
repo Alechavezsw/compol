@@ -7,7 +7,7 @@ import { requireClientViewer, requireOrganization } from "@/lib/auth";
 import { resolveClientOrganization } from "@/lib/admin-org";
 import { computeAnalytics, keyFindings, loadSurveyData, type AnalyticsFilters } from "@/lib/analytics";
 import { askAboutSurvey, generateSurveyReport, isGeminiConfigured } from "@/lib/ai/gemini";
-import { humanizeAiError, isGeminiBillingError } from "@/lib/ai/gateway";
+import { humanizeAiError, shouldFallbackToLocalReport } from "@/lib/ai/gateway";
 import { answerLocally } from "@/lib/ai/local-answer";
 import { isDemoMode } from "@/lib/demo/mode";
 import { buildLocalReport } from "@/lib/demo/report";
@@ -159,7 +159,16 @@ export async function createProjectAction(
 // ---------------------------------------------------------------------------
 
 export async function createSurveyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede crear encuestas." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para la encuesta." };
+  const { profile } = viewer;
 
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim() || null;
@@ -236,7 +245,13 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
   }
 
   revalidatePath("/cliente/encuestas");
-  redirect(`/cliente/encuestas/${data.id}${copyFrom ? "?aviso=copiado" : ""}`);
+  revalidatePath("/admin/politicos");
+  const back = String(formData.get("volver") ?? "").trim();
+  if (back.startsWith("/admin/politicos/")) {
+    redirect(back);
+  }
+  const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
+  redirect(`/cliente/encuestas/${data.id}${copyFrom ? `${orgQs ? `${orgQs}&` : "?"}aviso=copiado` : orgQs}`);
 }
 
 export async function updateSurveyStatusAction(formData: FormData) {
@@ -945,9 +960,8 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
         });
       } catch (modelError) {
         const raw = modelError instanceof Error ? modelError.message : "";
-        // Sin crédito de Gemini, igual entregamos el informe con la plantilla
-        // sobre las mismas cifras agregadas para no dejar el flujo cortado.
-        if (isGeminiBillingError(raw)) {
+        // Sin crédito / Edge Function caída: plantilla local con las mismas cifras.
+        if (shouldFallbackToLocalReport(raw)) {
           generated = buildLocalReport(localParams);
         } else {
           throw modelError;
@@ -971,9 +985,95 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
     return { error: `El modelo no pudo generar el informe: ${message}` };
   }
 
+  const shareIds = collectPoliticoShareIds(formData);
+  const back = String(formData.get("volver") ?? "").trim();
+  const fromPolitico = back.match(/^\/admin\/politicos\/([0-9a-f-]{36})$/i)?.[1];
+  if (fromPolitico) shareIds.push(fromPolitico);
+  await shareReportWithPoliticos(supabase, report.id, shareIds, profile.id);
+
   revalidatePath("/cliente/informes");
+  revalidatePath("/admin/politicos");
+  for (const pid of new Set(shareIds)) revalidatePath(`/admin/politicos/${pid}`);
+  if (back.startsWith("/admin/politicos/")) {
+    redirect(back);
+  }
   const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/informes/${report.id}${orgQs}`);
+}
+
+function collectPoliticoShareIds(formData: FormData) {
+  return formData
+    .getAll("politico_ids")
+    .map((v) => String(v).trim())
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+}
+
+async function shareReportWithPoliticos(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  reportId: string,
+  politicoIds: string[],
+  sentBy: string,
+) {
+  const unique = [...new Set(politicoIds)];
+  if (!unique.length) return;
+  const { data: targets } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("role", "politico")
+    .in("id", unique);
+  const ok = (targets ?? []).map((t) => t.id);
+  if (!ok.length) return;
+  await supabase.from("politico_report_shares").upsert(
+    ok.map((politico_id) => ({
+      report_id: reportId,
+      politico_id,
+      sent_by: sentBy,
+      sent_at: new Date().toISOString(),
+    })),
+    { onConflict: "report_id,politico_id" },
+  );
+}
+
+export async function sendReportToPoliticosAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede enviar informes." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo." };
+
+  const reportId = String(formData.get("report_id") ?? "");
+  const politicoIds = collectPoliticoShareIds(formData);
+  if (!reportId) return { error: "Falta el informe." };
+  if (!politicoIds.length) return { error: "Elegí al menos un político." };
+
+  const supabase = await createClient();
+  const { data: report } = await supabase
+    .from("ai_reports")
+    .select("id, status, organization_id")
+    .eq("id", reportId)
+    .eq("organization_id", organization.id)
+    .maybeSingle();
+  if (!report) return { error: "No se encontró el informe." };
+  if (report.status !== "listo") return { error: "Solo se pueden enviar informes listos." };
+
+  await shareReportWithPoliticos(supabase, reportId, politicoIds, viewer.profile.id);
+  revalidatePath("/cliente/informes");
+  revalidatePath(`/cliente/informes/${reportId}`);
+  revalidatePath("/admin/politicos");
+  for (const pid of politicoIds) revalidatePath(`/admin/politicos/${pid}`);
+  return {
+    ok:
+      politicoIds.length === 1
+        ? "Informe enviado al perfil del político."
+        : `Informe enviado a ${politicoIds.length} políticos.`,
+  };
 }
 
 export type AskResult = { ok: boolean; answer?: string; source?: string; error?: string };
@@ -1028,7 +1128,13 @@ export async function askSurveyAction(payload: {
 }
 
 export async function deleteReportAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") return;
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return;
 
   const id = String(formData.get("id") ?? "");
   if (!id) return;
@@ -1036,4 +1142,5 @@ export async function deleteReportAction(formData: FormData) {
   const supabase = await createClient();
   await supabase.from("ai_reports").delete().eq("id", id).eq("organization_id", organization.id);
   revalidatePath("/cliente/informes");
+  revalidatePath("/admin/politicos");
 }

@@ -219,6 +219,15 @@ export type AiReport = {
   created_at: string;
 }
 
+/** Informe enviado al perfil de un político para lectura. */
+export type PoliticoReportShare = {
+  id: string;
+  report_id: string;
+  politico_id: string;
+  sent_by: string | null;
+  sent_at: string;
+}
+
 export type ReportHighlight = {
   titulo: string;
   detalle: string;
@@ -447,6 +456,14 @@ export type Database = {
           FK<"survey_id", "surveys">,
           FK<"organization_id", "organizations">,
           FK<"created_by", "profiles">,
+        ]
+      >;
+      politico_report_shares: TableDef<
+        PoliticoReportShare,
+        [
+          FK<"report_id", "ai_reports">,
+          FK<"politico_id", "profiles">,
+          FK<"sent_by", "profiles">,
         ]
       >;
       ai_calls: TableDef<

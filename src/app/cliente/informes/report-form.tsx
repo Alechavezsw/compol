@@ -54,11 +54,17 @@ export function ReportForm({
   defaultSurveyId,
   writer,
   organizationId,
+  returnTo,
+  politicos = [],
+  defaultPoliticoId,
 }: {
   surveys: { id: string; title: string; completed: number }[];
   defaultSurveyId?: string;
   writer: WriterMode;
   organizationId?: string;
+  returnTo?: string;
+  politicos?: { id: string; full_name: string }[];
+  defaultPoliticoId?: string;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(generateReportAction, {});
 
@@ -67,6 +73,8 @@ export function ReportForm({
   return (
     <form action={formAction} className="space-y-5">
       {organizationId ? <input type="hidden" name="org" value={organizationId} /> : null}
+      {returnTo ? <input type="hidden" name="volver" value={returnTo} /> : null}
+      {defaultPoliticoId ? <input type="hidden" name="politico_ids" value={defaultPoliticoId} /> : null}
       {writer === "missing" ? (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--warning-soft)] p-4 text-sm text-[var(--warning)]">
           <strong className="font-semibold">Falta la clave de Gemini.</strong> Cargala como secreto
@@ -122,6 +130,22 @@ export function ReportForm({
           placeholder="Prestar especial atención a la agenda de seguridad y a las diferencias entre zonas."
         />
       </Field>
+
+      {!defaultPoliticoId && politicos.length ? (
+        <Field
+          label="Enviar al perfil político"
+          hint="Opcional. El informe queda en la biblioteca y también en el perfil del político."
+        >
+          <Select name="politico_ids" defaultValue="">
+            <option value="">No enviar todavía</option>
+            {politicos.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name || "Sin nombre"}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
 
       {state.error ? <FormMessage>{state.error}</FormMessage> : null}
 
