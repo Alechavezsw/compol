@@ -4,9 +4,6 @@ import { requireRole } from "@/lib/auth";
 import { isDemoMode } from "@/lib/demo/mode";
 import { DemoBanner } from "@/components/demo-banner";
 
-// Estas areas dependen de la sesion: nunca deben prerenderizarse.
-export const dynamic = "force-dynamic";
-
 export const metadata: Metadata = {
   title: { default: "Campo", template: "%s · Campo" },
   robots: { index: false, follow: false },

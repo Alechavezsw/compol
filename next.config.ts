@@ -25,6 +25,10 @@ const NO_FRAMING_HEADERS = [
 const nextConfig: NextConfig = {
   // No anunciar qué framework corre detrás.
   poweredByHeader: false,
+  // Tree-shake iconos y charts: menos JS en el cliente.
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
+  },
   images: {
     qualities: [75, 100],
     remotePatterns: [

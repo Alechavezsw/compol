@@ -23,7 +23,6 @@ import { createClient } from "@/lib/supabase/server";
 import { withOrg } from "@/lib/admin-org";
 import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { isDemoMode } from "@/lib/demo/mode";
-import { loadBcraSnapshot } from "@/lib/economic/bcra";
 import { Avatar, Progress, TableWrap, Td, Th } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/stat-card";
@@ -49,26 +48,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type ProfileRow = Profile & { organizations: { id: string; name: string; region: string | null } | null };
 
-function economicFocusFromBcra(snapshot: Awaited<ReturnType<typeof loadBcraSnapshot>> | null) {
-  if (!snapshot) {
-    return (
-      "Informe económico para lectura política: cruzar percepción económica de la encuesta con el " +
-      "contexto BCRA (dólar, inflación, reservas). Separar dato oficial de lectura de opinión."
-    );
-  }
-  const usd = snapshot.quotes.find((q) => q.code === "USD");
-  const infla = snapshot.monetary.find((m) => m.id === 28);
-  const rem = snapshot.monetary.find((m) => m.id === 29);
-  const parts = [
-    "Informe económico para lectura política.",
-    usd ? `Cotización USD de referencia: ${usd.rate}.` : null,
-    infla?.value != null ? `Inflación interanual BCRA: ${infla.value}%.` : null,
-    rem?.value != null ? `REM 12 meses: ${rem.value}%.` : null,
-    "Cruzar con percepción económica, prioridades y evaluación de gestión de la encuesta.",
-    "Dejar claro qué es dato oficial y qué es opinión.",
-  ];
-  return parts.filter(Boolean).join(" ");
-}
+const ECONOMIC_FOCUS =
+  "Informe económico para lectura política: cruzar percepción económica de la encuesta con el " +
+  "contexto BCRA (dólar, inflación, reservas). Separar dato oficial de lectura de opinión.";
 
 export default async function PoliticoPerfilPage({ params }: { params: Promise<{ id: string }> }) {
   await requireRole(["super_admin"]);
@@ -87,7 +69,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
   const orgName = politico.organizations?.name ?? null;
   const returnTo = `/admin/politicos/${id}`;
 
-  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes, bcra] =
+  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes] =
     await Promise.all([
       supabase.from("organizations").select("id, name").order("name"),
       orgId
@@ -125,7 +107,6 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             .eq("status", "listo")
             .order("created_at", { ascending: false })
             .limit(80),
-      loadBcraSnapshot().catch(() => null),
     ]);
 
   const surveys = (surveysRes.data ?? []) as Pick<
@@ -183,7 +164,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
     title: s.title,
     completed: counts.get(s.id) ?? 0,
   }));
-  const economicFocus = economicFocusFromBcra(bcra);
+  const economicFocus = ECONOMIC_FOCUS;
   const estimateFocus =
     "Estimación política a partir de la encuesta: intención de voto o preferencia si está, " +
     "escenarios de piso/techo, indecisos, segmentos que mueven el resultado y qué no se puede afirmar " +

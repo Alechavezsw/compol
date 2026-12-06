@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
 import { AppShell, type NavItem } from "@/components/app-shell";
-import { NotificationsBell } from "@/components/notifications-bell";
-import { getSessionProfile, isClientReadOnly, requireClientViewer, requireProfile } from "@/lib/auth";
-import { listNotificationsForUser } from "@/lib/notifications";
+import { NotificationsSlot } from "@/components/notifications-slot";
+import { isClientReadOnly, requireClientViewer, requireProfile } from "@/lib/auth";
 import { CLIENT_ROLES } from "@/lib/types";
 import { isDemoMode } from "@/lib/demo/mode";
 import { DemoBanner } from "@/components/demo-banner";
-
-// Estas areas dependen de la sesion: nunca deben prerenderizarse.
-export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: { default: "Panel", template: "%s · Panel" },
@@ -57,12 +53,11 @@ const NAV_ADMIN_VIEW: NavItem[] = [
 ];
 
 export default async function ClienteLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSessionProfile();
-  await requireProfile();
+  const session = await requireProfile();
 
   // La administración central entra al panel del cliente solo para mirar
   // resultados / encuesta de un organismo (sin org propia).
-  if (session?.profile.role === "super_admin") {
+  if (session.profile.role === "super_admin") {
     return (
       <AppShell
         nav={NAV_ADMIN_VIEW}
@@ -84,7 +79,6 @@ export default async function ClienteLayout({ children }: { children: React.Reac
   const viewer = await requireClientViewer([...CLIENT_ROLES]);
   const { profile, organization } = viewer;
   const readOnly = isClientReadOnly(profile.role);
-  const notifications = await listNotificationsForUser(profile.id);
 
   return (
     <AppShell
@@ -92,7 +86,7 @@ export default async function ClienteLayout({ children }: { children: React.Reac
       banner={isDemoMode() ? <DemoBanner /> : null}
       areaLabel={readOnly ? "Lectura política" : "Panel del cliente"}
       orgName={organization?.name ?? (readOnly ? "Lectura personal" : null)}
-      headerExtra={<NotificationsBell items={notifications} />}
+      headerExtra={<NotificationsSlot userId={profile.id} />}
       user={{
         name: profile.full_name || "Usuario",
         email: profile.email,

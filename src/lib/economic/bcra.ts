@@ -1,8 +1,9 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { addDays, todayKey } from "@/lib/stats";
 
 const BCRA_BASE = "https://api.bcra.gob.ar";
-const TIMEOUT_MS = 8_000;
+const TIMEOUT_MS = 2_500;
 const REVALIDATE = 60 * 60; // 1 hora: el BCRA publica una vez al día hábil
 
 /** Cotizaciones que le importan a un tablero político. */
@@ -109,11 +110,7 @@ function pickQuotes(detail: CotizacionDetalle[]): BcraQuote[] {
   return FOCUS_FX.map((c) => out.find((q) => q.code === c)).filter(Boolean) as BcraQuote[];
 }
 
-/**
- * Snapshot BCRA para el panel político: cotizaciones oficiales +
- * indicadores monetarios principales. Si la API cae, devolvemos null.
- */
-export async function loadBcraSnapshot(): Promise<BcraSnapshot | null> {
+async function fetchBcraSnapshot(): Promise<BcraSnapshot | null> {
   const today = todayKey();
   const from = addDays(today, -45);
 
@@ -174,3 +171,10 @@ export async function loadBcraSnapshot(): Promise<BcraSnapshot | null> {
     sourceUrl: "https://www.bcra.gob.ar/apis-banco-central/",
   };
 }
+
+/**
+ * Snapshot BCRA cacheado 1 h: cotizaciones + monetarias. Si la API cae, null.
+ */
+export const loadBcraSnapshot = unstable_cache(fetchBcraSnapshot, ["bcra-snapshot-v1"], {
+  revalidate: REVALIDATE,
+});
