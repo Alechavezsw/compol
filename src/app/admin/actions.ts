@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { createUserViaGateway, toggleUserActiveViaGateway } from "@/lib/admin-users";
 import { requireRole } from "@/lib/auth";
 import { pickOrgBrandColor } from "@/lib/org-visual";
 import { safeInternalPath, slugify } from "@/lib/utils";
@@ -177,42 +178,21 @@ export async function createUserAction(
   if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres." };
   if (fullName.length < 3) return { error: "Ingresá el nombre y apellido." };
   if (!ROLES.includes(role)) return { error: "Rol inválido." };
-  if (role !== "super_admin" && !organizationId) {
-    return { error: "Los roles de cliente y de campo necesitan una organización." };
-  }
+  // Organización opcional: sirve para altas provisionales. Sin org, el usuario
+  // queda en el listado central hasta que se lo asigne a un cliente.
 
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Falta la service role key." };
-  }
-
-  const { data, error } = await admin.auth.admin.createUser({
+  // Preferimos la Edge Function: usa la service role del proyecto y no depende
+  // de SUPABASE_SERVICE_ROLE_KEY en el hosting de Next (que suele faltar o estar mal).
+  const viaGateway = await createUserViaGateway({
     email,
     password,
-    email_confirm: true,
-    user_metadata: { full_name: fullName, role },
+    full_name: fullName,
+    role,
+    phone,
+    organization_id: role === "super_admin" ? null : organizationId,
   });
-
-  if (error || !data.user) {
-    return { error: `No se pudo crear el usuario: ${error?.message ?? "error desconocido"}` };
-  }
-
-  // El trigger `on_auth_user_created` ya creó el perfil; completamos el resto.
-  const { error: profileError } = await admin
-    .from("profiles")
-    .update({
-      full_name: fullName,
-      email,
-      phone,
-      role,
-      organization_id: role === "super_admin" ? null : organizationId,
-    })
-    .eq("id", data.user.id);
-
-  if (profileError) {
-    return { error: `El usuario se creó pero no se pudo completar el perfil: ${profileError.message}` };
+  if (viaGateway.error) {
+    return { error: `No se pudo crear el usuario: ${viaGateway.error}` };
   }
 
   revalidatePath("/admin/usuarios");
@@ -231,18 +211,22 @@ export async function toggleUserActiveAction(formData: FormData) {
   // Bloquearse a uno mismo deja la plataforma sin nadie que pueda deshacerlo.
   if (id === profile.id && !next) return;
 
-  // El bloqueo vale en dos capas: `is_active` corta el acceso por RLS al instante,
-  // y la baja en Auth impide que el usuario vuelva a entrar o renueve su sesión.
+  const viaGateway = await toggleUserActiveViaGateway({ id, next });
+  if (!viaGateway.error) {
+    revalidatePath("/admin/usuarios");
+    revalidatePath("/admin/encuestadores");
+    return;
+  }
+
+  // Respaldo local si la función no está desplegada: corta por perfil; Auth solo
+  // si hay service role válida en el entorno de Next.
   let admin;
   try {
     admin = createAdminClient();
   } catch {
-    // Sin service role no hay baja en Auth: igual se bloquea por `is_active`.
     admin = null;
   }
 
-  // Al reactivar, primero se levanta la baja: si falla, el usuario sigue
-  // bloqueado en vez de quedar "activo" pero sin poder entrar.
   if (next && admin) {
     const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: "none" });
     if (error) return;

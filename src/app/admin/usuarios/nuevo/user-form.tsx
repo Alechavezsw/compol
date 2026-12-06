@@ -29,7 +29,7 @@ export function UserForm({
   const [role, setRole] = useState<UserRole>(defaultRole);
   const [password, setPassword] = useState("");
 
-  const needsOrg = role !== "super_admin";
+  const centralAdmin = role === "super_admin";
 
   return (
     <form action={formAction} className="space-y-5">
@@ -63,12 +63,18 @@ export function UserForm({
 
         <Field
           label="Organización"
-          hint={needsOrg ? undefined : "La administración central no pertenece a un cliente."}
+          hint={
+            centralAdmin
+              ? "La administración central no pertenece a un cliente."
+              : "Opcional. Podés asignarla después desde el listado."
+          }
         >
-          <Select name="organization_id" required={needsOrg} disabled={!needsOrg} defaultValue={defaultOrganization}>
-            <option value="" disabled>
-              Elegir organización…
-            </option>
+          <Select
+            name="organization_id"
+            disabled={centralAdmin}
+            defaultValue={centralAdmin ? "" : defaultOrganization}
+          >
+            <option value="">Sin organización</option>
             {organizations.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
