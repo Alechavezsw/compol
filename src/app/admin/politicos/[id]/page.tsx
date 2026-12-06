@@ -16,6 +16,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  Vote,
 } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -525,6 +526,37 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
                   </ButtonLink>
                 </CardContent>
               </Card>
+
+              <Card className="xl:col-span-2">
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Vote className="size-4 text-[var(--primary)]" />
+                    <CardTitle>Electoral San Juan</CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Resultados 2021–2025, zonas competitivas, municipales y proyecciones 2027 con las
+                    encuestas del espacio.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <ButtonLink href="/cliente/electoral" className="sm:min-w-[10rem]">
+                      <Vote />
+                      Resultados
+                    </ButtonLink>
+                    <ButtonLink href="/cliente/electoral/zonas" variant="outline">
+                      Zonas
+                    </ButtonLink>
+                    <ButtonLink href="/cliente/electoral/proyecciones" variant="outline">
+                      <Sparkles />
+                      Proyecciones
+                    </ButtonLink>
+                    <ButtonLink href="/cliente/electoral/municipales" variant="outline">
+                      Municipales
+                    </ButtonLink>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -535,6 +567,10 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
               <ButtonLink href="/cliente/economia" variant="outline" size="sm">
                 <LineChart />
                 Economía BCRA
+              </ButtonLink>
+              <ButtonLink href="/cliente/electoral" variant="outline" size="sm">
+                <Vote />
+                Electoral
               </ButtonLink>
               <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
                 <Radar />

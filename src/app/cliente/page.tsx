@@ -14,6 +14,7 @@ import {
   Target,
   Timer,
   UserRound,
+  Vote,
 } from "lucide-react";
 import { EmptyState, Progress } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -92,6 +93,9 @@ export default async function ClienteDashboard({
               <ButtonLink href="/cliente/informes" className="h-11 bg-cyan-300 text-slate-950 hover:bg-cyan-200">
                 Ver biblioteca
               </ButtonLink>
+              <ButtonLink href="/cliente/electoral" variant="outline" className="h-11 border-white/20 bg-white/5 text-white hover:bg-white/10">
+                Electoral
+              </ButtonLink>
               <ButtonLink href="/cliente/economia" variant="outline" className="h-11 border-white/20 bg-white/5 text-white hover:bg-white/10">
                 Economía BCRA
               </ButtonLink>
@@ -99,7 +103,7 @@ export default async function ClienteDashboard({
           </div>
         </section>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           <StatCard
             label="Informes recibidos"
             value={formatNumber(shares.length)}
@@ -114,6 +118,14 @@ export default async function ClienteDashboard({
             icon={<Activity className="size-4" />}
             hint="Notificaciones nuevas"
             tone="warning"
+          />
+          <StatCard
+            label="Electoral"
+            value="SJ"
+            icon={<Vote className="size-4" />}
+            hint="Resultados, zonas y proyecciones"
+            href="/cliente/electoral"
+            tone="success"
           />
         </div>
 
@@ -188,11 +200,21 @@ export default async function ClienteDashboard({
               <HeroChips />
             </Suspense>
           </div>
-          {profile.role === "org_admin" ? (
-            <ButtonLink href="/cliente/encuestas/nueva" className="h-12 bg-cyan-300 text-slate-950 hover:bg-cyan-200">
-              Nueva encuesta
+          <div className="flex flex-wrap gap-2">
+            {profile.role === "org_admin" ? (
+              <ButtonLink href="/cliente/encuestas/nueva" className="h-12 bg-cyan-300 text-slate-950 hover:bg-cyan-200">
+                Nueva encuesta
+              </ButtonLink>
+            ) : null}
+            <ButtonLink
+              href="/cliente/electoral"
+              variant="outline"
+              className="h-12 border-white/20 bg-white/5 text-white hover:bg-white/10"
+            >
+              <Vote />
+              Electoral
             </ButtonLink>
-          ) : null}
+          </div>
         </div>
       </section>
 

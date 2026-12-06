@@ -9,6 +9,7 @@ import {
   Sparkles,
   UserPlus,
   Users,
+  Vote,
 } from "lucide-react";
 import { Td, TableWrap, Th } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -294,7 +295,21 @@ export default async function AdminDashboard() {
         </Card>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <Link
+          href="/cliente/electoral"
+          className="flex items-center gap-4 rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 transition-all duration-700 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))]"
+        >
+          <span className="flex size-11 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
+            <Vote className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-medium text-[var(--foreground)]">Electoral San Juan</p>
+            <p className="mt-0.5 text-sm text-[var(--muted)]">
+              Resultados, zonas, municipales y proyecciones
+            </p>
+          </div>
+        </Link>
         <Link
           href="/cliente/redes"
           className="flex items-center gap-4 rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5 transition-all duration-700 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))]"
