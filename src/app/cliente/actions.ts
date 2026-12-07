@@ -78,6 +78,37 @@ async function ownedSurvey(supabase: Supabase, surveyId: string, organizationId:
   return data;
 }
 
+type SurveyRow = NonNullable<Awaited<ReturnType<typeof ownedSurvey>>>;
+
+/**
+ * Edición de encuesta: org_admin de la org dueña, o administración central
+ * (que entra al panel cliente sin organization_id propio).
+ */
+async function requireManagedSurvey(surveyId: string): Promise<{
+  viewer: Awaited<ReturnType<typeof requireClientViewer>>;
+  supabase: Supabase;
+  survey: SurveyRow | null;
+}> {
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    redirect("/acceso-denegado?motivo=rol");
+  }
+  const supabase = await createClient();
+  if (!surveyId) return { viewer, supabase, survey: null };
+
+  if (viewer.isCentralAdmin) {
+    const { data } = await supabase.from("surveys").select("*").eq("id", surveyId).maybeSingle();
+    return { viewer, supabase, survey: (data as SurveyRow | null) ?? null };
+  }
+
+  if (!viewer.organization) redirect("/acceso-denegado?motivo=sin-organizacion");
+  return {
+    viewer,
+    supabase,
+    survey: await ownedSurvey(supabase, surveyId, viewer.organization.id),
+  };
+}
+
 async function completedCount(supabase: Supabase, surveyId: string) {
   const { count } = await supabase
     .from("responses")
@@ -257,12 +288,9 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
 }
 
 export async function updateSurveyStatusAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
-
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "") as SurveyStatus;
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, id, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(id);
   if (!survey) return;
 
   if (!STATUS_FLOW[survey.status as SurveyStatus]?.includes(status)) flash(id, "transicion");
@@ -291,11 +319,9 @@ export async function updateSurveyStatusAction(formData: FormData) {
 
 /** Extiende, cambia o quita la fecha de cierre. Sin fecha, la encuesta sigue abierta hasta cerrarla a mano. */
 export async function updateSurveyScheduleAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const raw = String(formData.get("ends_at") ?? "").trim();
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, id, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(id);
   if (!survey) return;
 
   let endsAt: string | null = null;
@@ -314,16 +340,14 @@ export async function updateSurveyScheduleAction(formData: FormData) {
 }
 
 export async function duplicateSurveyAction(formData: FormData) {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
-  const supabase = await createClient();
-  const source = await ownedSurvey(supabase, id, organization.id);
+  const { viewer, supabase, survey: source } = await requireManagedSurvey(id);
   if (!source) return;
 
   const { data } = await supabase
     .from("surveys")
     .insert({
-      organization_id: organization.id,
+      organization_id: source.organization_id,
       project_id: source.project_id,
       title: `${source.title} (nueva ola)`.slice(0, 160),
       description: source.description,
@@ -331,7 +355,7 @@ export async function duplicateSurveyAction(formData: FormData) {
       methodology: source.methodology,
       target_responses: source.target_responses,
       status: "borrador",
-      created_by: profile.id,
+      created_by: viewer.profile.id,
       web_enabled: source.web_enabled,
       public_token: source.web_enabled ? newPublicToken(source.title) : null,
       web_settings: source.web_settings ?? {},
@@ -408,16 +432,12 @@ async function copyQuestionnaire(
 }
 
 export async function copyQuestionnaireAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const targetId = String(formData.get("survey_id") ?? "");
   const sourceId = String(formData.get("source_id") ?? "");
-  const supabase = await createClient();
-
-  const [target, source] = await Promise.all([
-    ownedSurvey(supabase, targetId, organization.id),
-    ownedSurvey(supabase, sourceId, organization.id),
-  ]);
-  if (!target || !source) return;
+  const { supabase, survey: target } = await requireManagedSurvey(targetId);
+  if (!target) return;
+  const source = await ownedSurvey(supabase, sourceId, target.organization_id);
+  if (!source) return;
   if (target.status !== "borrador") flash(targetId, "transicion");
   if ((await loadQuestions(supabase, targetId)).length) flash(targetId, "no-vacia");
 
@@ -437,8 +457,6 @@ function readNumber(formData: FormData, key: string) {
 }
 
 export async function addQuestionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
-
   const surveyId = String(formData.get("survey_id") ?? "");
   const text = String(formData.get("text") ?? "").trim();
   const type = String(formData.get("type") ?? "opcion_unica") as QuestionType;
@@ -484,8 +502,7 @@ export async function addQuestionAction(_prev: ActionState, formData: FormData):
     }
   }
 
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
   if (survey.status === "cerrada") return { error: "La encuesta está cerrada: reabrila para modificar el cuestionario." };
 
@@ -573,7 +590,6 @@ export async function addQuestionAction(_prev: ActionState, formData: FormData):
 }
 
 export async function updateQuestionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const text = String(formData.get("text") ?? "").trim();
@@ -583,8 +599,7 @@ export async function updateQuestionAction(_prev: ActionState, formData: FormDat
 
   if (text.length < 3 || text.length > 500) return { error: "El enunciado tiene que tener entre 3 y 500 caracteres." };
 
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
   const { data: question } = await supabase
     .from("questions")
@@ -614,12 +629,11 @@ export async function updateQuestionAction(_prev: ActionState, formData: FormDat
 }
 
 export async function clearLogicAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const which = String(formData.get("which") ?? "");
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
 
   const { data: question } = await supabase.from("questions").select("logic").eq("id", id).eq("survey_id", surveyId).maybeSingle();
   if (!question) return;
@@ -631,11 +645,10 @@ export async function clearLogicAction(formData: FormData) {
 }
 
 export async function deleteQuestionAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
 
   // Borrar una pregunta con respuestas borra datos de campo en cascada.
   const { count } = await supabase.from("answers").select("id", { count: "exact", head: true }).eq("question_id", id);
@@ -655,14 +668,13 @@ export async function deleteQuestionAction(formData: FormData) {
 }
 
 export async function moveQuestionAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const direction = String(formData.get("direction") ?? "");
   if (!["up", "down"].includes(direction)) return;
 
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
   const questions = await loadQuestions(supabase, surveyId);
 
   const index = questions.findIndex((q) => q.id === id);
@@ -690,10 +702,8 @@ export async function moveQuestionAction(formData: FormData) {
 // ---------------------------------------------------------------------------
 
 export async function updateWebChannelAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
 
   const enabled = formData.get("web_enabled") === "on";
@@ -739,10 +749,8 @@ export async function updateWebChannelAction(_prev: ActionState, formData: FormD
 }
 
 export async function regenerateTokenAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return;
   // Cambiar el token invalida los links y widgets ya publicados: se usa si se filtró.
   await supabase.from("surveys").update({ public_token: newPublicToken(survey.title) }).eq("id", surveyId);

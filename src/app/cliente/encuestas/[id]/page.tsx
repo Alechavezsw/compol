@@ -82,7 +82,8 @@ export default async function EncuestaDetallePage({
   if (!surveyRow) notFound();
   const survey = surveyRow as Survey;
 
-  const canManage = roleCanManage(profile.role) && Boolean(organization);
+  // super_admin / org_admin editan; el político solo lee (con o sin org).
+  const canManage = roleCanManage(profile.role);
   const orgId = organization?.id ?? survey.organization_id;
 
   const [questions, { data: assignmentRows }, responses, { data: otherSurveys }, h] = await Promise.all([
