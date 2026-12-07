@@ -229,11 +229,15 @@ export function RadarActionBar({
   days,
   notes,
   lastSync,
+  organizationId,
+  politicos = [],
 }: {
   canListen: boolean;
   days: number;
   notes: number;
   lastSync?: string | null;
+  organizationId?: string;
+  politicos?: { id: string; full_name: string }[];
 }) {
   const [state, action, pending] = useActionState(analyzeRadarAction, {});
   const [mounted, setMounted] = useState(false);
@@ -248,8 +252,9 @@ export function RadarActionBar({
   return (
     <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
       <div className="flex h-12 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)]">
-        <RadarIgnition grouped />
-        <form action={action} className="contents">
+        {canListen ? <RadarIgnition grouped /> : null}
+        <form id="radar-informe-ia" action={action} className="contents">
+          {organizationId ? <input type="hidden" name="org" value={organizationId} /> : null}
           <input type="hidden" name="dias" value={String(days)} />
           <Button
             type="submit"
@@ -262,6 +267,21 @@ export function RadarActionBar({
           </Button>
         </form>
       </div>
+      {canListen && politicos.length ? (
+        <Select
+          form="radar-informe-ia"
+          name="politico_ids"
+          defaultValue=""
+          className="h-10 min-w-[220px] rounded-full px-4 text-xs"
+        >
+          <option value="">Guardar solo en biblioteca</option>
+          {politicos.map((p) => (
+            <option key={p.id} value={p.id}>
+              Enviar a {p.full_name || "político"}
+            </option>
+          ))}
+        </Select>
+      ) : null}
       {state.error ? <FormMessage>{state.error}</FormMessage> : null}
       {lastSync ? (
         <p suppressHydrationWarning className="text-right text-[11px] text-[var(--muted)]">
@@ -326,7 +346,7 @@ export function MetaListenButton() {
   );
 }
 
-export function ImportPanel() {
+export function ImportPanel({ organizationId }: { organizationId?: string } = {}) {
   const [state, formAction] = useActionState<SocialActionState, FormData>(importSocialAction, {});
   const [mode, setMode] = useState<"pegar" | "csv" | "rss">("pegar");
   const [network, setNetwork] = useState<SocialNetwork>("facebook");
@@ -334,6 +354,7 @@ export function ImportPanel() {
 
   return (
     <form action={formAction} className="space-y-4">
+      {organizationId ? <input type="hidden" name="org" value={organizationId} /> : null}
       <input type="hidden" name="mode" value={mode} />
       <div className="grid grid-cols-3 gap-2">
         {(

@@ -44,6 +44,7 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
 
   const orgs = (orgRows ?? []) as { id: string; name: string }[];
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
+  const selectedOrgName = org ? (orgName.get(org) ?? "esta organización") : null;
   const surveyors = ((profileRows ?? []) as Profile[]).filter((p) => !org || p.organization_id === org);
   const surveys = (surveyRows ?? []) as Survey[];
   const surveyById = new Map(surveys.map((s) => [s.id, s]));
@@ -54,6 +55,7 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
     list.push(q);
     quotasByAssignment.set(q.assignment_id, list);
   }
+  const nuevoHref = `/admin/usuarios/nuevo?rol=surveyor&volver=/admin/encuestadores${org ? `&org=${org}` : ""}`;
 
   const today = todayKey();
   const doneBy = new Map<string, number>();
@@ -99,9 +101,13 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
           </Badge>
         }
         title="Encuestadores"
-        description="El equipo de campo de todos los clientes: altas, bloqueos, asignaciones y cuotas. Los clientes ven el avance pero no pueden modificar el equipo."
+        description={
+          selectedOrgName
+            ? `Equipo de campo de «${selectedOrgName}»: primero el alta, después la asignación a encuestas.`
+            : "Dos pasos: dar de alta al encuestador y después asignarle una encuesta con cuota y zona."
+        }
         actions={
-          <ButtonLink href={`/admin/usuarios/nuevo?rol=surveyor&volver=/admin/encuestadores${org ? `&org=${org}` : ""}`}>
+          <ButtonLink href={nuevoHref}>
             <UserPlus />
             Nuevo encuestador
           </ButtonLink>
@@ -160,16 +166,43 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
         </Notice>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
-        <div className="space-y-4">
-          {surveyors.length === 0 ? (
+      {surveyors.length === 0 ? (
+        <Card>
+          <CardContent className="space-y-6 p-6 sm:p-8">
             <EmptyState
               icon={<Users className="size-5" />}
-              title="No hay encuestadores"
-              description="Dalos de alta desde acá; después asignales encuestas con su cuota y zona."
+              title={
+                selectedOrgName
+                  ? `«${selectedOrgName}» todavía no tiene encuestadores`
+                  : "Todavía no hay encuestadores"
+              }
+              description="Primero creá la cuenta del encuestador. Recién después vas a poder asignarle una encuesta, la cuota y la zona."
+              action={
+                <ButtonLink href={nuevoHref}>
+                  <UserPlus />
+                  {selectedOrgName ? `Crear encuestador para ${selectedOrgName}` : "Crear encuestador"}
+                </ButtonLink>
+              }
+              className="border-0 bg-transparent py-6"
             />
-          ) : (
-            surveyors.map((s) => {
+            <ol className="mx-auto grid max-w-xl gap-3 sm:grid-cols-2">
+              <li className="rounded-2xl border border-[var(--primary)] bg-[var(--primary-soft)] p-4">
+                <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--primary)] uppercase">Paso 1</p>
+                <p className="mt-1 text-sm font-semibold text-[var(--foreground)]">Alta del encuestador</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">Nombre, email y organización. Es lo que falta ahora.</p>
+              </li>
+              <li className="rounded-2xl border border-dashed border-[var(--border)] p-4 opacity-70">
+                <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Paso 2</p>
+                <p className="mt-1 text-sm font-semibold text-[var(--foreground)]">Asignar encuesta</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">Cuando exista el perfil, acá le das operativo, cuota y departamento.</p>
+              </li>
+            </ol>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+          <div className="space-y-4">
+            {surveyors.map((s) => {
               const mine = assignments.filter((a) => a.surveyor_id === s.id);
               const last = lastBy.get(s.id);
               const days = last ? daysBetween(dayKey(last), today) : null;
@@ -264,46 +297,49 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
                       </ul>
                     ) : (
                       <p className="mt-4 rounded-xl border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted)]">
-                        Sin encuestas asignadas.
+                        Sin encuestas asignadas. Usá el panel de la derecha.
                       </p>
                     )}
                   </CardContent>
                 </Card>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
 
-        <Card className="h-fit xl:sticky xl:top-6">
-          <CardHeader>
-            <div>
-              <CardTitle>Asignar a una encuesta</CardTitle>
-              <p className="mt-1 text-sm text-[var(--muted)]">El encuestador solo puede recibir encuestas de su organización.</p>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <AssignForm
-              surveyors={surveyors
-                .filter((s) => s.is_active)
-                .map((s) => ({
-                  id: s.id,
-                  name: `${s.full_name} · ${orgName.get(s.organization_id ?? "") ?? "sin organización"}`,
-                  organization_id: s.organization_id,
-                  assigned: assignments.filter((a) => a.surveyor_id === s.id).map((a) => a.survey_id),
-                }))}
-              surveys={surveys
-                .filter((s) => s.status !== "cerrada")
-                .map((s) => ({
-                  id: s.id,
-                  title: s.title,
-                  status: s.status,
-                  organization_id: s.organization_id,
-                  remaining: s.target_responses - (quotaBySurvey.get(s.id) ?? 0),
-                }))}
-            />
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="h-fit xl:sticky xl:top-6">
+            <CardHeader>
+              <div>
+                <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--primary)] uppercase">Paso 2</p>
+                <CardTitle className="mt-1">Asignar a una encuesta</CardTitle>
+                <p className="mt-1 text-sm text-[var(--muted)]">
+                  Elegí encuestador, encuesta y cuotas por departamento. Solo ve operativos de su organización.
+                </p>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <AssignForm
+                surveyors={surveyors
+                  .filter((s) => s.is_active)
+                  .map((s) => ({
+                    id: s.id,
+                    name: `${s.full_name} · ${orgName.get(s.organization_id ?? "") ?? "sin organización"}`,
+                    organization_id: s.organization_id,
+                    assigned: assignments.filter((a) => a.surveyor_id === s.id).map((a) => a.survey_id),
+                  }))}
+                surveys={surveys
+                  .filter((s) => s.status !== "cerrada" && (!org || s.organization_id === org))
+                  .map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    status: s.status,
+                    organization_id: s.organization_id,
+                    remaining: s.target_responses - (quotaBySurvey.get(s.id) ?? 0),
+                  }))}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

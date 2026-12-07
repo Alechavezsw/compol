@@ -86,7 +86,15 @@ export default async function ResultadosPage({
 
   const data = await loadSurveyData(supabase, id);
   if (!data) notFound();
-  if (!isCentralAdmin && organization && data.survey.organization_id !== organization.id) notFound();
+  // RLS ya acota por org o por informe compartido al político (con o sin organización).
+  if (
+    !isCentralAdmin &&
+    organization &&
+    profile.role !== "politico" &&
+    data.survey.organization_id !== organization.id
+  ) {
+    notFound();
+  }
 
   const filters = filtersFromParams(query);
   const analytics = computeAnalytics(data, filters);
@@ -214,7 +222,9 @@ export default async function ResultadosPage({
               </a>
             ) : null}
             {(profile.role === "org_admin" || isCentralAdmin) && hasAnyData ? (
-              <ButtonLink href={`/cliente/informes?encuesta=${id}`}>
+              <ButtonLink
+                href={`/cliente/informes?encuesta=${id}${isCentralAdmin ? `&org=${data.survey.organization_id}` : ""}`}
+              >
                 <Sparkles />
                 Generar informe
               </ButtonLink>

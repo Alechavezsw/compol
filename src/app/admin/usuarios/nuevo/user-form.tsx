@@ -2,10 +2,11 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 import { createUserAction, type ActionState } from "../../actions";
 import { Field, FormMessage, Input, Select } from "@/components/ui/field";
 import { SubmitButton } from "@/components/submit-button";
+import { SAN_JUAN_DEPARTAMENTOS, type IncidenceScope } from "@/lib/incidence";
 import type { UserRole } from "@/lib/types";
 
 function randomPassword() {
@@ -28,8 +29,17 @@ export function UserForm({
   const [state, formAction] = useActionState<ActionState, FormData>(createUserAction, {});
   const [role, setRole] = useState<UserRole>(defaultRole);
   const [password, setPassword] = useState("");
+  const [incidenceScope, setIncidenceScope] = useState<IncidenceScope | "">("");
+  const [departments, setDepartments] = useState<string[]>([]);
 
-  const needsOrg = role !== "super_admin";
+  const centralAdmin = role === "super_admin";
+  const showIncidence = role === "politico" || role === "org_admin" || role === "org_analyst";
+
+  function toggleDepartment(slug: string) {
+    setDepartments((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
+    );
+  }
 
   return (
     <form action={formAction} className="space-y-5">
@@ -52,7 +62,14 @@ export function UserForm({
           <Select
             name="role"
             value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
+            onChange={(e) => {
+              const next = e.target.value as UserRole;
+              setRole(next);
+              if (next !== "politico" && next !== "org_admin" && next !== "org_analyst") {
+                setIncidenceScope("");
+                setDepartments([]);
+              }
+            }}
           >
             <option value="org_admin">Administrador</option>
             <option value="politico">Político (solo lectura)</option>
@@ -63,12 +80,18 @@ export function UserForm({
 
         <Field
           label="Organización"
-          hint={needsOrg ? undefined : "La administración central no pertenece a un cliente."}
+          hint={
+            centralAdmin
+              ? "La administración central no pertenece a un cliente."
+              : "Opcional. Podés asignarla después desde el listado."
+          }
         >
-          <Select name="organization_id" required={needsOrg} disabled={!needsOrg} defaultValue={defaultOrganization}>
-            <option value="" disabled>
-              Elegir organización…
-            </option>
+          <Select
+            name="organization_id"
+            disabled={centralAdmin}
+            defaultValue={centralAdmin ? "" : defaultOrganization}
+          >
+            <option value="">Sin organización</option>
             {organizations.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
@@ -77,6 +100,70 @@ export function UserForm({
           </Select>
         </Field>
       </div>
+
+      {showIncidence ? (
+        <div className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+          <Field
+            label="Zona de incidencia"
+            hint="Territorio político sobre el que opera o lee: provincia entera o departamentos."
+          >
+            <Select
+              name="incidence_scope"
+              value={incidenceScope}
+              onChange={(e) => {
+                const next = e.target.value as IncidenceScope | "";
+                setIncidenceScope(next);
+                if (next !== "departamentos") setDepartments([]);
+              }}
+            >
+              <option value="">Sin definir todavía</option>
+              <option value="provincia">Toda la provincia (San Juan)</option>
+              <option value="departamentos">Por departamento</option>
+            </Select>
+          </Field>
+
+          <aside className="flex gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-xs leading-relaxed text-[var(--muted)]">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-[var(--primary)]" />
+            <p>
+              La zona de incidencia indica el mapa territorial de este perfil: si es toda la
+              provincia o solo algunos departamentos. Sirve para enfocar informes, estimaciones y
+              lectura electoral; no limita el acceso técnico a la cuenta.
+            </p>
+          </aside>
+
+          {incidenceScope === "departamentos" ? (
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium text-[var(--foreground)]">
+                Departamentos de San Juan
+              </legend>
+              <p className="text-xs text-[var(--muted)]">
+                Marcá uno o más. Quedan asociados a este perfil.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {SAN_JUAN_DEPARTAMENTOS.map((d) => {
+                  const checked = departments.includes(d.slug);
+                  return (
+                    <label
+                      key={d.slug}
+                      className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--foreground)] transition-colors hover:border-[color-mix(in_oklab,var(--primary)_30%,var(--border))]"
+                    >
+                      <input
+                        type="checkbox"
+                        name="incidence_departments"
+                        value={d.slug}
+                        checked={checked}
+                        onChange={() => toggleDepartment(d.slug)}
+                        className="size-4 rounded border-[var(--border)] accent-[var(--primary)]"
+                      />
+                      {d.nombre}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ) : null}
+        </div>
+      ) : null}
 
       <Field
         label="Contraseña inicial"

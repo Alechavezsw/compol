@@ -3,12 +3,14 @@ import Link from "next/link";
 import { ArrowLeft, BarChart3, Eye } from "lucide-react";
 import { DownloadPdfButton } from "./download-pdf";
 import { ReportDocument } from "./report-document";
+import { SendToPoliticoForm } from "../send-to-politico";
 import { ButtonLink } from "@/components/ui/button";
 import { PulseBoard } from "@/components/pulse/pulse-board";
 import { LiveRefresh } from "@/components/results/live-refresh";
 import { createClient } from "@/lib/supabase/server";
-import { isClientReadOnly, requireClientViewer } from "@/lib/auth";
+import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
 import { resolveClientOrganization, withOrg } from "@/lib/admin-org";
+import { humanizeAiError } from "@/lib/ai/errors";
 import { computeAnalytics, loadSurveyData } from "@/lib/analytics";
 import { buildPulse } from "@/lib/pulse-build";
 import { formatDate } from "@/lib/utils";
@@ -16,7 +18,7 @@ import { pickRadarCharts, pickReportCharts } from "@/lib/reports/visual";
 import { computeSocial } from "@/lib/social/analytics";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { addDays, todayKey } from "@/lib/stats";
-import { REPORT_KIND_LABEL, type AiReport, type SocialPost } from "@/lib/types";
+import { REPORT_KIND_LABEL, type AiReport, type Profile, type SocialPost } from "@/lib/types";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,6 +26,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { data } = await supabase.from("ai_reports").select("title").eq("id", id).maybeSingle();
   return { title: data?.title ?? "Informe" };
 }
+
+type ReportRow = AiReport & {
+  surveys: {
+    id: string;
+    title: string;
+    geography: string | null;
+    status: string;
+    target_responses: number;
+  } | null;
+};
 
 export default async function InformePage({
   params,
@@ -36,29 +48,83 @@ export default async function InformePage({
   const { org } = await searchParams;
   const viewer = await requireClientViewer();
   const organization = await resolveClientOrganization(viewer, org);
-  if (!organization) notFound();
-
   const supabase = await createClient();
   const readOnly = isClientReadOnly(viewer.profile.role) && !viewer.isCentralAdmin;
-  const orgQs = viewer.isCentralAdmin ? organization.id : null;
 
-  const { data } = await supabase
-    .from("ai_reports")
-    .select("*, surveys(id, title, geography, status, target_responses)")
-    .eq("id", id)
-    .eq("organization_id", organization.id)
-    .maybeSingle();
+  if (!organization && !readOnly) notFound();
 
-  if (!data) notFound();
-  const report = data as AiReport & {
-    surveys: {
-      id: string;
-      title: string;
-      geography: string | null;
-      status: string;
-      target_responses: number;
-    } | null;
-  };
+  let report: ReportRow | null = null;
+  if (organization) {
+    const { data } = await supabase
+      .from("ai_reports")
+      .select("*, surveys(id, title, geography, status, target_responses)")
+      .eq("id", id)
+      .eq("organization_id", organization.id)
+      .maybeSingle();
+    report = (data as ReportRow | null) ?? null;
+  } else {
+    const { data: mine } = await supabase
+      .from("politico_report_shares")
+      .select("report_id")
+      .eq("report_id", id)
+      .eq("politico_id", viewer.profile.id)
+      .maybeSingle();
+    if (!mine) notFound();
+    const { data } = await supabase
+      .from("ai_reports")
+      .select("*, surveys(id, title, geography, status, target_responses)")
+      .eq("id", id)
+      .maybeSingle();
+    report = (data as ReportRow | null) ?? null;
+  }
+
+  if (!report) notFound();
+
+  if (readOnly && organization) {
+    const { data: mine } = await supabase
+      .from("politico_report_shares")
+      .select("report_id")
+      .eq("report_id", id)
+      .eq("politico_id", viewer.profile.id)
+      .maybeSingle();
+    if (!mine) notFound();
+  }
+
+  const orgId = organization?.id ?? report.organization_id;
+  let organizationName = organization?.name ?? "Consulta";
+  if (!organization) {
+    const { data: orgRow } = await supabase
+      .from("organizations")
+      .select("name")
+      .eq("id", report.organization_id)
+      .maybeSingle();
+    if (orgRow?.name) organizationName = orgRow.name;
+  }
+
+  const canSend =
+    Boolean(organization) &&
+    (canManage(viewer.profile.role) || viewer.isCentralAdmin) &&
+    !readOnly;
+  const orgQs = viewer.isCentralAdmin ? orgId : null;
+
+  const [{ data: politicoRows }, { data: shareRows }] = await Promise.all([
+    canSend
+      ? supabase
+          .from("profiles")
+          .select("id, full_name, organization_id")
+          .eq("role", "politico")
+          .eq("is_active", true)
+          .order("full_name")
+      : Promise.resolve({ data: [] as Pick<Profile, "id" | "full_name" | "organization_id">[] }),
+    canSend
+      ? supabase.from("politico_report_shares").select("politico_id").eq("report_id", id)
+      : Promise.resolve({ data: [] as { politico_id: string }[] }),
+  ]);
+
+  const politicos = ((politicoRows ?? []) as Pick<Profile, "id" | "full_name" | "organization_id">[])
+    .filter((p) => !p.organization_id || p.organization_id === orgId)
+    .map((p) => ({ id: p.id, full_name: p.full_name, organization_id: p.organization_id }));
+  const alreadySent = (shareRows ?? []).map((s) => s.politico_id);
 
   let charts = [] as ReturnType<typeof pickReportCharts>;
   let completed = 0;
@@ -84,7 +150,7 @@ export default async function InformePage({
       supabase
         .from("social_posts")
         .select("*")
-        .eq("organization_id", organization.id)
+        .eq("organization_id", orgId)
         .gte("published_at", new Date(`${addDays(today, -30)}T00:00:00-03:00`).toISOString())
         .order("id")
         .range(from, to),
@@ -121,7 +187,7 @@ export default async function InformePage({
                 <BarChart3 />
                 Resultados en vivo
               </ButtonLink>
-            ) : isRadar ? (
+            ) : isRadar && organization ? (
               <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
                 <BarChart3 />
                 Volver al radar
@@ -132,7 +198,7 @@ export default async function InformePage({
                 payload={{
                   title: report.title,
                   kindLabel,
-                  organizationName: organization.name,
+                  organizationName,
                   dateLabel,
                   audience: report.audience,
                   geography,
@@ -154,10 +220,27 @@ export default async function InformePage({
           </div>
         ) : null}
 
+        {canSend && organization && report.status === "listo" && politicos.length ? (
+          <div className="print-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="mb-2 text-sm font-medium text-[var(--foreground)]">Enviar al perfil del político</p>
+            <p className="mb-3 text-xs text-[var(--muted)]">
+              Queda en su biblioteca de lectura, sin poder editarlo.
+            </p>
+            <SendToPoliticoForm
+              reportId={report.id}
+              organizationId={organization.id}
+              politicos={politicos}
+              alreadySent={alreadySent}
+            />
+          </div>
+        ) : null}
+
         {report.status === "error" ? (
           <div className="rounded-xl bg-[var(--danger-soft)] p-4 text-sm text-[var(--danger)]">
             <p className="font-semibold">No se pudo generar el informe.</p>
-            <p className="mt-1">{report.error_message ?? "Error desconocido."}</p>
+            <p className="mt-1">
+              {report.error_message ? humanizeAiError(report.error_message) : "Error desconocido."}
+            </p>
           </div>
         ) : report.status === "generando" ? (
           <p className="py-16 text-center text-sm text-[var(--muted)]">
@@ -167,7 +250,7 @@ export default async function InformePage({
           <ReportDocument
             title={report.title}
             kindLabel={kindLabel}
-            organizationName={organization.name}
+            organizationName={organizationName}
             createdAt={report.created_at}
             audience={report.audience}
             geography={geography}

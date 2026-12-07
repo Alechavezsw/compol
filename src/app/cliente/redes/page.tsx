@@ -20,9 +20,11 @@ import {
 import { deleteSourceAction, deleteTrackerAction } from "./actions";
 import { persistMissingTopics } from "@/lib/social/persist-topics";
 import { createClient } from "@/lib/supabase/server";
-import { canManage, requireClientViewer } from "@/lib/auth";
+import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
 import { listOrganizationsForPicker, resolveClientOrganization } from "@/lib/admin-org";
 import { AdminOrgPicker } from "@/components/admin-org-picker";
+import { EmptyState } from "@/components/ui/misc";
+import { ButtonLink } from "@/components/ui/button";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { computeSocial, countCaptured, moodLabel } from "@/lib/social/analytics";
 import { signed } from "@/lib/pulse";
@@ -73,6 +75,19 @@ export default async function RedesPage({
   const viewer = await requireClientViewer();
   const organization = await resolveClientOrganization(viewer, query.org);
   if (!organization) {
+    if (isClientReadOnly(viewer.profile.role) && !viewer.isCentralAdmin) {
+      return (
+        <EmptyState
+          title="Radar aún no disponible"
+          description="Cuando te asignen una organización vas a ver el radar acá. Mientras tanto, usá la biblioteca de informes."
+          action={
+            <ButtonLink href="/cliente/informes" variant="outline">
+              Ir a biblioteca
+            </ButtonLink>
+          }
+        />
+      );
+    }
     return (
       <AdminOrgPicker
         title="Radar de conversación"
@@ -88,26 +103,33 @@ export default async function RedesPage({
   const today = todayKey();
   const since = `${addDays(today, -30)}T00:00:00-03:00`;
 
-  const [{ data: trackerRows }, { data: sourceRows }, { data: importRows }, posts] = await Promise.all([
-    supabase.from("social_trackers").select("*").eq("organization_id", organization.id).order("created_at"),
-    supabase.from("social_sources").select("*").eq("organization_id", organization.id).order("created_at"),
-    supabase
-      .from("social_imports")
-      .select("*")
-      .eq("organization_id", organization.id)
-      .order("created_at", { ascending: false })
-      .limit(5),
-    fetchAll<SocialPost>((from, to) =>
+  const [{ data: trackerRows }, { data: sourceRows }, { data: importRows }, posts, { data: politicoRows }] =
+    await Promise.all([
+      supabase.from("social_trackers").select("*").eq("organization_id", organization.id).order("created_at"),
+      supabase.from("social_sources").select("*").eq("organization_id", organization.id).order("created_at"),
       supabase
-        .from("social_posts")
+        .from("social_imports")
         .select("*")
         .eq("organization_id", organization.id)
-        .gte("published_at", new Date(since).toISOString())
-        .order("published_at", { ascending: false })
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
+        .order("created_at", { ascending: false })
+        .limit(5),
+      fetchAll<SocialPost>((from, to) =>
+        supabase
+          .from("social_posts")
+          .select("*")
+          .eq("organization_id", organization.id)
+          .gte("published_at", new Date(since).toISOString())
+          .order("published_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      supabase
+        .from("profiles")
+        .select("id, full_name, organization_id")
+        .eq("role", "politico")
+        .eq("is_active", true)
+        .order("full_name"),
+    ]);
 
   const trackers = (trackerRows ?? []) as SocialTracker[];
   const sources = (sourceRows ?? []) as SocialSource[];
@@ -123,7 +145,10 @@ export default async function RedesPage({
     7: countCaptured(tagged, 7, today),
     30: countCaptured(tagged, 30, today),
   };
-  const canManage = profile.role === "org_admin";
+  const manage = canManage(profile.role) || viewer.isCentralAdmin;
+  const politicos = ((politicoRows ?? []) as { id: string; full_name: string; organization_id: string | null }[])
+    .filter((p) => !p.organization_id || p.organization_id === organization.id)
+    .map((p) => ({ id: p.id, full_name: p.full_name }));
   const pendingLexicon = tagged.filter((p) => p.classified_by === "lexico").length;
   const allTopics = [...new Set(tagged.flatMap((p) => p.topics))].sort((x, y) => x.localeCompare(y, "es"));
   const mood = moodLabel(a.mood);
@@ -159,12 +184,19 @@ export default async function RedesPage({
           <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--muted)] uppercase">Radar</p>
           <h1 className="display mt-1 text-[34px] leading-none text-[var(--foreground)]">Qué se dice de la gestión</h1>
           <p className="mt-2 max-w-xl text-sm text-[var(--muted)]">
-            {canManage
+            {manage
               ? "Encendé el radar, revisá las notas y guardalas. Cada guardado suma a Hoy, a la semana y al mes."
               : "Lo que circula sobre la gestión en redes y portales, ordenado por día, semana y mes."}
           </p>
         </div>
-        <RadarActionBar canListen={canManage} days={days} notes={a.total} lastSync={lastSync} />
+        <RadarActionBar
+          canListen={manage}
+          days={days}
+          notes={a.total}
+          lastSync={lastSync}
+          organizationId={organization.id}
+          politicos={politicos}
+        />
       </header>
 
       <SocialFilterBar
@@ -178,7 +210,7 @@ export default async function RedesPage({
           <CardContent className="py-14 text-center">
             <p className="display text-2xl">{query.q ? "Nada para esa búsqueda" : "Todavía no hay notas en este recorte"}</p>
             <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
-              {!canManage
+              {!manage
                 ? query.q
                   ? "Probá otro término."
                   : "Cuando el equipo guarde notas, van a aparecer acá."
@@ -403,7 +435,7 @@ export default async function RedesPage({
         </>
       ) : null}
 
-      {canManage ? (
+      {manage ? (
         <details className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold">
             Ajustes: fuentes, temas y carga manual

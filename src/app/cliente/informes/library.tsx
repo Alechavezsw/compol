@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { filterLibrary, type LibraryReport, type ReportOrigin } from "@/lib/reports/library";
 import { REPORT_KIND_LABEL } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
+import { SendToPoliticoForm, type PoliticoOption } from "./send-to-politico";
 
 const ORIGIN_LABEL: Record<"todos" | ReportOrigin, string> = {
   todos: "Todos",
@@ -19,11 +20,15 @@ const ORIGIN_LABEL: Record<"todos" | ReportOrigin, string> = {
 export function ReportLibrary({
   reports,
   canDelete,
+  canSend,
   orgId,
+  politicos,
 }: {
   reports: LibraryReport[];
   canDelete: boolean;
+  canSend?: boolean;
   orgId?: string | null;
+  politicos?: PoliticoOption[];
 }) {
   const [q, setQ] = useState("");
   const [origin, setOrigin] = useState<"todos" | ReportOrigin>("todos");
@@ -98,6 +103,11 @@ export function ReportLibrary({
                         {r.origin === "radar" ? "Radar" : "Encuesta"}
                       </Badge>
                       <Badge>{REPORT_KIND_LABEL[r.kind]}</Badge>
+                      {r.sharedWith.length ? (
+                        <Badge tone="success">
+                          En {r.sharedWith.length} perfil{r.sharedWith.length === 1 ? "" : "es"}
+                        </Badge>
+                      ) : null}
                     </div>
                     <Link
                       href={
@@ -144,6 +154,16 @@ export function ReportLibrary({
                       </li>
                     ))}
                   </ul>
+                ) : null}
+                {canSend && orgId && r.status === "listo" && politicos?.length ? (
+                  <div className="mt-3 border-t border-[var(--border)] pt-3">
+                    <SendToPoliticoForm
+                      reportId={r.id}
+                      organizationId={orgId}
+                      politicos={politicos}
+                      alreadySent={r.sharedWith}
+                    />
+                  </div>
                 ) : null}
               </article>
             </li>

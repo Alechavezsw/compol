@@ -22,6 +22,20 @@ export function safeInternalPath(raw: string | null | undefined): string | null 
   }
 }
 
+/** Solo perfiles de político en admin: `/admin/politicos/<uuid>`. */
+export function safePoliticoProfilePath(raw: string | null | undefined): string | null {
+  const path = safeInternalPath(raw);
+  if (!path) return null;
+  return /^\/admin\/politicos\/[0-9a-f-]{36}$/i.test(path) ? path : null;
+}
+
+/** Extrae el id de político si `raw` es un perfil admin válido. */
+export function politicoIdFromReturnPath(raw: string | null | undefined): string | null {
+  const path = safePoliticoProfilePath(raw);
+  if (!path) return null;
+  return path.slice("/admin/politicos/".length);
+}
+
 const numberFmt = new Intl.NumberFormat("es-AR");
 const percentFmt = new Intl.NumberFormat("es-AR", {
   minimumFractionDigits: 1,

@@ -123,7 +123,8 @@ export async function requireClientViewer(roles: UserRole[] = CLIENT_ROLES): Pro
   if (!roles.includes(session.profile.role)) {
     redirect(`/acceso-denegado?motivo=rol&destino=${homePathFor(session.profile.role)}`);
   }
-  if (!session.organization) {
+  // El político puede empezar sin organización: lee informes compartidos a su perfil.
+  if (!session.organization && session.profile.role !== "politico") {
     redirect("/acceso-denegado?motivo=sin-organizacion");
   }
   return { ...session, organization: session.organization, isCentralAdmin: false };

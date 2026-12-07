@@ -1,32 +1,18 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/demo/mode";
+import { humanizeAiError } from "@/lib/ai/errors";
 import type { GeneratedReport } from "@/lib/ai/gemini";
 import type { TypesafeRow } from "@/lib/ai/typesafe";
 import type { TopicHint } from "../../../supabase/functions/_shared/jev";
+
+export { humanizeAiError, isGeminiBillingError, shouldFallbackToLocalReport } from "@/lib/ai/errors";
 
 export function isAiGatewayConfigured() {
   return isSupabaseConfigured();
 }
 
 type AiErrorBody = { error?: string };
-
-/** Errores de facturación / crédito prepago de Gemini. */
-export function isGeminiBillingError(message: string) {
-  return /prepayment credits are depleted|créditos prepago|ai\.studio|billing#prepay|RESOURCE_EXHAUSTED|quota|insufficient.?credit/i.test(
-    message,
-  );
-}
-
-export function humanizeAiError(message: string) {
-  if (isGeminiBillingError(message)) {
-    return "Los créditos prepago de Gemini están agotados. Recargá en AI Studio (ai.studio) o usá una clave con saldo.";
-  }
-  if (/Edge Function returned a non-2xx/i.test(message)) {
-    return "La capa de IA respondió con error. Revisá los secretos de la función ai o los créditos de Gemini.";
-  }
-  return message;
-}
 
 async function readInvokeError(error: unknown, data: unknown): Promise<string> {
   if (data && typeof data === "object" && data !== null && "error" in data) {

@@ -576,6 +576,8 @@ function buildClient(viewer: Profile | null, bypassRls: boolean) {
             role: (params.user_metadata?.role as Profile["role"]) ?? "surveyor",
             avatar_url: null,
             is_active: true,
+            incidence_scope: null,
+            incidence_departments: [],
             last_seen_at: null,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),

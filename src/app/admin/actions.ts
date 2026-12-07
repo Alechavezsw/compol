@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { isDemoMode } from "@/lib/demo/mode";
+import {
+  createUserViaGateway,
+  resetPasswordViaGateway,
+  toggleUserActiveViaGateway,
+} from "@/lib/admin-users";
 import { requireRole } from "@/lib/auth";
+import { isIncidenceScope, normalizeIncidenceDepartments } from "@/lib/incidence";
 import { pickOrgBrandColor } from "@/lib/org-visual";
 import { safeInternalPath, slugify } from "@/lib/utils";
 import type { InvoiceStatus, OrgStatus, OrgType, UserRole } from "@/lib/types";
@@ -173,14 +179,22 @@ export async function createUserAction(
   const role = String(formData.get("role") ?? "surveyor") as UserRole;
   const organizationId = String(formData.get("organization_id") ?? "") || null;
   const phone = String(formData.get("phone") ?? "").trim() || null;
+  const incidenceRaw = String(formData.get("incidence_scope") ?? "").trim();
+  const incidenceScope = isIncidenceScope(incidenceRaw) ? incidenceRaw : null;
+  const incidenceDepartments =
+    incidenceScope === "departamentos"
+      ? normalizeIncidenceDepartments(formData.getAll("incidence_departments").map(String))
+      : [];
 
   if (!email.includes("@")) return { error: "El correo no es válido." };
   if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres." };
   if (fullName.length < 3) return { error: "Ingresá el nombre y apellido." };
   if (!ROLES.includes(role)) return { error: "Rol inválido." };
-  if (role !== "super_admin" && !organizationId) {
-    return { error: "Los roles de cliente y de campo necesitan una organización." };
+  if (incidenceScope === "departamentos" && !incidenceDepartments.length) {
+    return { error: "Elegí al menos un departamento para la zona de incidencia." };
   }
+  // Organización opcional: sirve para altas provisionales. Sin org, el usuario
+  // queda en el listado central hasta que se lo asigne a un cliente.
 
   if (isDemoMode()) {
     const admin = createAdminClient();
@@ -201,33 +215,229 @@ export async function createUserAction(
         phone,
         role,
         organization_id: role === "super_admin" ? null : organizationId,
+        incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
+        incidence_departments:
+          role === "super_admin" || role === "surveyor" || incidenceScope !== "departamentos"
+            ? []
+            : incidenceDepartments,
       })
       .eq("id", data.user.id);
     if (profileError) {
       return { error: `El usuario se creó pero no se pudo completar el perfil: ${profileError.message}` };
     }
   } else {
-    // La sesión del super_admin alcanza: la función admin_create_user escribe
-    // en Auth y en el perfil. No depende de SUPABASE_SERVICE_ROLE_KEY.
-    const supabase = await createClient();
-    const { error } = await supabase.rpc("admin_create_user", {
-      p_email: email,
-      p_password: password,
-      p_full_name: fullName,
-      p_role: role,
-      p_organization_id: role === "super_admin" ? null : organizationId,
-      p_phone: phone,
+    // La Edge Function de main crea la cuenta con la service role del proyecto.
+    // No se llama también a admin_create_user: las dos altas crearían dos usuarios.
+    const viaGateway = await createUserViaGateway({
+      email,
+      password,
+      full_name: fullName,
+      role,
+      phone,
+      organization_id: role === "super_admin" ? null : organizationId,
+      incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
+      incidence_departments:
+        role === "super_admin" || role === "surveyor" ? [] : incidenceDepartments,
     });
-    if (error) {
-      return { error: `No se pudo crear el usuario: ${error.message}` };
+    if (viaGateway.error) {
+      return { error: `No se pudo crear el usuario: ${viaGateway.error}` };
+    }
+
+    if (viaGateway.user_id && role !== "super_admin" && role !== "surveyor") {
+      const supabase = await createClient();
+      await supabase
+        .from("profiles")
+        .update({
+          incidence_scope: incidenceScope,
+          incidence_departments: incidenceScope === "departamentos" ? incidenceDepartments : [],
+        })
+        .eq("id", viaGateway.user_id);
     }
   }
 
   revalidatePath("/admin/usuarios");
   revalidatePath("/admin/encuestadores");
+  revalidatePath("/admin/politicos");
   if (organizationId) revalidatePath(`/admin/organizaciones/${organizationId}`);
   const back = safeInternalPath(String(formData.get("volver") ?? ""));
   redirect(back?.startsWith("/admin/") ? back : "/admin/usuarios");
+}
+
+export async function assignPoliticoOrgAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireRole(["super_admin"]);
+
+  const id = String(formData.get("id") ?? "");
+  const organizationId = String(formData.get("organization_id") ?? "") || null;
+  if (!id) return { error: "Falta el político." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase.from("profiles").select("id, role").eq("id", id).maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo se puede asignar organización a un perfil Político." };
+  }
+
+  if (organizationId) {
+    const { data: org } = await supabase.from("organizations").select("id").eq("id", organizationId).maybeSingle();
+    if (!org) return { error: "La organización no existe." };
+  }
+
+  const { error } = await supabase.from("profiles").update({ organization_id: organizationId }).eq("id", id);
+  if (error) return { error: `No se pudo guardar: ${error.message}` };
+
+  revalidatePath("/admin/politicos");
+  revalidatePath(`/admin/politicos/${id}`);
+  revalidatePath("/admin/usuarios");
+  return { ok: "Organización actualizada." };
+}
+
+/** Crea una organización de trabajo para el político y se la asigna. */
+export async function provisionPoliticoWorkspaceAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireRole(["super_admin"]);
+
+  const id = String(formData.get("id") ?? "");
+  const nameInput = String(formData.get("name") ?? "").trim();
+  if (!id) return { error: "Falta el político." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id, role, full_name, organization_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo aplica a un perfil Político." };
+  }
+  if (profile.organization_id) {
+    return { error: "Este perfil ya tiene organización. Podés cambiarla arriba." };
+  }
+
+  const name = nameInput || `Gabinete · ${profile.full_name || "Político"}`;
+  if (name.length < 3) return { error: "El nombre del espacio es demasiado corto." };
+
+  const base = slugify(name) || "politico";
+  let slug = base;
+  for (let i = 0; i < 5; i += 1) {
+    const { data: taken } = await supabase.from("organizations").select("id").eq("slug", slug).maybeSingle();
+    if (!taken) break;
+    slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  const { data: usedColors } = await supabase.from("organizations").select("brand_color");
+  const brand = pickOrgBrandColor(
+    (usedColors ?? []).map((r) => r.brand_color).filter((c): c is string => Boolean(c)),
+  );
+
+  const { data: org, error: orgError } = await supabase
+    .from("organizations")
+    .insert({
+      name,
+      slug,
+      type: "gobierno",
+      status: "activa",
+      brand_color: brand,
+      notes: `Espacio de trabajo del político ${profile.full_name || profile.id}`,
+    })
+    .select("id")
+    .single();
+  if (orgError || !org) {
+    return { error: `No se pudo crear el espacio: ${orgError?.message ?? "error"}` };
+  }
+
+  const { error } = await supabase.from("profiles").update({ organization_id: org.id }).eq("id", id);
+  if (error) return { error: `Se creó el espacio pero no se asignó: ${error.message}` };
+
+  revalidatePath("/admin/politicos");
+  revalidatePath(`/admin/politicos/${id}`);
+  revalidatePath("/admin/organizaciones");
+  revalidatePath("/admin/usuarios");
+  return { ok: "Espacio listo. Ya podés cargar encuestas, informes y el resto de servicios." };
+}
+
+export async function resetPoliticoPasswordAction(
+  _prev: ActionState & { password?: string | null; email?: string | null },
+  formData: FormData,
+): Promise<ActionState & { password?: string | null; email?: string | null }> {
+  await requireRole(["super_admin"]);
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { error: "Falta el usuario." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id, role")
+    .eq("id", id)
+    .maybeSingle();
+  if (!profile || profile.role !== "politico") {
+    return { error: "Solo se puede regenerar la clave de un perfil Político desde acá." };
+  }
+
+  const result = await resetPasswordViaGateway({ id });
+  if (result.error) return { error: result.error };
+
+  revalidatePath(`/admin/politicos/${id}`);
+  return {
+    ok: "Contraseña regenerada. Copiala ahora: no se vuelve a mostrar.",
+    password: result.password,
+    email: result.email,
+  };
+}
+
+export async function sendExistingReportToPoliticoAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { profile: admin } = await requireRole(["super_admin"]);
+
+  const politicoId = String(formData.get("politico_id") ?? "");
+  const reportId = String(formData.get("report_id") ?? "");
+  if (!politicoId || !reportId) return { error: "Elegí el informe a enviar." };
+
+  const supabase = await createClient();
+  const [{ data: politico }, { data: report }] = await Promise.all([
+    supabase.from("profiles").select("id, role, organization_id").eq("id", politicoId).maybeSingle(),
+    supabase
+      .from("ai_reports")
+      .select("id, title, status, organization_id")
+      .eq("id", reportId)
+      .maybeSingle(),
+  ]);
+
+  if (!politico || politico.role !== "politico") return { error: "Perfil político inválido." };
+  if (!report || report.status !== "listo") return { error: "Solo se pueden enviar informes listos." };
+  if (politico.organization_id && politico.organization_id !== report.organization_id) {
+    return { error: "Ese informe es de otra organización. Asigná la org del político o elegí otro informe." };
+  }
+
+  const sentAt = new Date().toISOString();
+  const { error } = await supabase.from("politico_report_shares").upsert(
+    {
+      report_id: report.id,
+      politico_id: politico.id,
+      sent_by: admin.id,
+      sent_at: sentAt,
+    },
+    { onConflict: "report_id,politico_id" },
+  );
+  if (error) return { error: `No se pudo enviar: ${error.message}` };
+
+  await supabase.from("notifications").insert({
+    user_id: politico.id,
+    kind: "report_shared",
+    title: "Nuevo informe para tu lectura",
+    body: report.title,
+    href: `/cliente/informes/${report.id}`,
+    meta: { report_id: report.id },
+  });
+
+  revalidatePath(`/admin/politicos/${politico.id}`);
+  revalidatePath("/cliente/informes");
+  return { ok: "Informe enviado al perfil del político." };
 }
 
 export async function toggleUserActiveAction(formData: FormData) {
@@ -239,18 +449,22 @@ export async function toggleUserActiveAction(formData: FormData) {
   // Bloquearse a uno mismo deja la plataforma sin nadie que pueda deshacerlo.
   if (id === profile.id && !next) return;
 
-  // El bloqueo vale en dos capas: `is_active` corta el acceso por RLS al instante,
-  // y la baja en Auth impide que el usuario vuelva a entrar o renueve su sesión.
+  const viaGateway = await toggleUserActiveViaGateway({ id, next });
+  if (!viaGateway.error) {
+    revalidatePath("/admin/usuarios");
+    revalidatePath("/admin/encuestadores");
+    return;
+  }
+
+  // Respaldo local si la función no está desplegada: corta por perfil; Auth solo
+  // si hay service role válida en el entorno de Next.
   let admin;
   try {
     admin = createAdminClient();
   } catch {
-    // Sin service role no hay baja en Auth: igual se bloquea por `is_active`.
     admin = null;
   }
 
-  // Al reactivar, primero se levanta la baja: si falla, el usuario sigue
-  // bloqueado en vez de quedar "activo" pero sin poder entrar.
   if (next && admin) {
     const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: "none" });
     if (error) return;
@@ -349,6 +563,7 @@ export async function assignSurveyorAction(_prev: ActionState, formData: FormDat
   const gap = survey.target_responses - totalQuota;
 
   revalidatePath("/admin/encuestadores");
+  revalidatePath("/admin/encuestas");
   revalidatePath(`/cliente/encuestas/${surveyId}`);
   revalidatePath("/campo");
   return {

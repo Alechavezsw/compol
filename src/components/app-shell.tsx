@@ -18,7 +18,10 @@ import {
   Radar,
   Receipt,
   Sparkles,
+  TrendingUp,
+  UserRound,
   Users,
+  Vote,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -45,7 +48,10 @@ export type IconName =
   | "social"
   | "billing"
   | "accounting"
-  | "leaders";
+  | "leaders"
+  | "politicos"
+  | "economy"
+  | "electoral";
 
 const ICONS: Record<IconName, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -61,6 +67,9 @@ const ICONS: Record<IconName, LucideIcon> = {
   billing: Receipt,
   accounting: Landmark,
   leaders: IdCard,
+  politicos: UserRound,
+  economy: TrendingUp,
+  electoral: Vote,
 };
 
 export type NavItem = {
@@ -123,6 +132,7 @@ export function AppShell({
   banner,
   offlineHint,
   installMessage,
+  headerExtra,
   children,
 }: {
   nav: NavItem[];
@@ -135,6 +145,8 @@ export function AppShell({
   offlineHint?: string;
   /** Texto de la invitación a instalar la app en el celular. */
   installMessage?: string;
+  /** Campana u otros controles del encabezado (móvil y escritorio). */
+  headerExtra?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -267,7 +279,10 @@ export function AppShell({
         </div>
         <InstallButton size="sm" variant="outline" label="Instalar la app" className="mt-2 w-full lg:hidden" />
         <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <ThemeToggle />
+          <div className="flex items-center gap-1.5">
+            <ThemeToggle />
+            <span className="hidden lg:contents">{headerExtra}</span>
+          </div>
           <form action="/auth/salir" method="post">
             <button
               type="submit"
@@ -319,6 +334,7 @@ export function AppShell({
                 <p className="max-w-[52vw] truncate text-xs font-medium text-[var(--foreground)]">{orgName}</p>
               ) : null}
             </div>
+            {headerExtra}
             <Avatar name={user.name} src={user.avatarUrl} size={32} />
           </div>
         </header>

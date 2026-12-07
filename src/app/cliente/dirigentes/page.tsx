@@ -5,7 +5,7 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { createClient } from "@/lib/supabase/server";
-import { canManage, requireClientViewer } from "@/lib/auth";
+import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
 import { listOrganizationsForPicker, resolveClientOrganization } from "@/lib/admin-org";
 import { AdminOrgPicker } from "@/components/admin-org-picker";
 import { formatPercent } from "@/lib/utils";
@@ -22,6 +22,19 @@ export default async function DirigentesPage({
   const viewer = await requireClientViewer();
   const organization = await resolveClientOrganization(viewer, org);
   if (!organization) {
+    if (isClientReadOnly(viewer.profile.role) && !viewer.isCentralAdmin) {
+      return (
+        <EmptyState
+          title="Dirigentes aún no disponibles"
+          description="Cuando te asignen una organización vas a ver el banco de imagen acá."
+          action={
+            <ButtonLink href="/cliente/informes" variant="outline">
+              Ir a biblioteca
+            </ButtonLink>
+          }
+        />
+      );
+    }
     return (
       <AdminOrgPicker
         title="Banco de dirigentes"

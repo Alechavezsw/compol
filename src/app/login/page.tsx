@@ -41,25 +41,9 @@ export default async function LoginPage({
             El operativo, el tablero y el informe en un solo lugar.
           </h2>
           <p className="mt-5 text-sm leading-relaxed text-white/65">
-            Tres roles claros: Administrador opera, Político lee, Encuestador carga en campo.
-            Cada organismo solo ve lo suyo.
+            Administrador opera, Político lee, Encuestador carga en campo. Cada organismo solo ve
+            lo suyo.
           </p>
-
-          <div className="mt-10 grid grid-cols-3 gap-3">
-            {[
-              ["3", "roles"],
-              ["RLS", "por fila"],
-              ["IA", "citada"],
-            ].map(([n, l]) => (
-              <div
-                key={l}
-                className="rounded-2xl border border-white/10 bg-white/5 px-3 py-3 backdrop-blur"
-              >
-                <p className="display text-2xl text-white">{n}</p>
-                <p className="mt-1 text-[11px] text-white/55">{l}</p>
-              </div>
-            ))}
-          </div>
         </div>
         <div className="relative flex items-center gap-2 text-xs text-white/55">
           <ShieldCheck className="size-4" />

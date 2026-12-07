@@ -4,9 +4,6 @@ import { requireRole } from "@/lib/auth";
 import { isDemoMode } from "@/lib/demo/mode";
 import { DemoBanner } from "@/components/demo-banner";
 
-// Estas areas dependen de la sesion: nunca deben prerenderizarse.
-export const dynamic = "force-dynamic";
-
 export const metadata: Metadata = {
   title: { default: "Administración", template: "%s · Administración" },
   robots: { index: false, follow: false },
@@ -14,12 +11,14 @@ export const metadata: Metadata = {
 
 const NAV: NavItem[] = [
   { href: "/admin", label: "Panel general", icon: "dashboard", exact: true, section: "Operación" },
+  { href: "/admin/politicos", label: "Políticos", icon: "politicos", section: "Operación" },
   { href: "/admin/organizaciones", label: "Organizaciones", icon: "orgs", section: "Operación" },
   { href: "/admin/usuarios", label: "Usuarios", icon: "users", section: "Operación" },
   { href: "/admin/encuestadores", label: "Encuestadores", icon: "field", section: "Operación" },
   { href: "/admin/proyectos", label: "Proyectos", icon: "projects", section: "Operación" },
   { href: "/admin/encuestas", label: "Encuestas", icon: "surveys", section: "Operación" },
   { href: "/admin/resultados", label: "Resultados", icon: "results", section: "Mediciones" },
+  { href: "/cliente/electoral", label: "Electoral", icon: "electoral", section: "Mediciones" },
   { href: "/cliente/informes", label: "Biblioteca", icon: "ai", section: "Mediciones" },
   { href: "/cliente/redes", label: "Radar", icon: "social", section: "Mediciones" },
   { href: "/cliente/dirigentes", label: "Dirigentes", icon: "leaders", section: "Mediciones" },

@@ -54,6 +54,8 @@ export type Organization = {
   updated_at: string;
 }
 
+export type IncidenceScope = "provincia" | "departamentos";
+
 export type Profile = {
   id: string;
   organization_id: string | null;
@@ -63,6 +65,9 @@ export type Profile = {
   role: UserRole;
   avatar_url: string | null;
   is_active: boolean;
+  /** Provincia completa o selección de departamentos (San Juan). */
+  incidence_scope: IncidenceScope | null;
+  incidence_departments: string[];
   last_seen_at: string | null;
   created_at: string;
   updated_at: string;
@@ -217,6 +222,27 @@ export type AiReport = {
   error_message: string | null;
   created_by: string | null;
   created_at: string;
+}
+
+/** Informe enviado al perfil de un político para lectura. */
+export type PoliticoReportShare = {
+  id: string;
+  report_id: string;
+  politico_id: string;
+  sent_by: string | null;
+  sent_at: string;
+}
+
+export type AppNotification = {
+  id: string;
+  user_id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  href: string | null;
+  read_at: string | null;
+  created_at: string;
+  meta: Record<string, unknown>;
 }
 
 export type ReportHighlight = {
@@ -449,6 +475,15 @@ export type Database = {
           FK<"created_by", "profiles">,
         ]
       >;
+      politico_report_shares: TableDef<
+        PoliticoReportShare,
+        [
+          FK<"report_id", "ai_reports">,
+          FK<"politico_id", "profiles">,
+          FK<"sent_by", "profiles">,
+        ]
+      >;
+      notifications: TableDef<AppNotification, [FK<"user_id", "profiles">]>;
       ai_calls: TableDef<
         AiCall,
         [FK<"organization_id", "organizations">, FK<"created_by", "profiles">]

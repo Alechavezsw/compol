@@ -16,7 +16,13 @@ const KIND_HINT: Record<ReportKind, string> = {
   comparativo: "Contraste entre zonas y segmentos disponibles.",
 };
 
-function GenerateButton({ disabled }: { disabled: boolean }) {
+function GenerateButton({
+  disabled,
+  label = "Generar informe",
+}: {
+  disabled: boolean;
+  label?: string;
+}) {
   const { pending } = useFormStatus();
   return (
     <div className="space-y-2">
@@ -29,7 +35,7 @@ function GenerateButton({ disabled }: { disabled: boolean }) {
         ) : (
           <>
             <Sparkles />
-            Generar informe
+            {label}
           </>
         )}
       </Button>
@@ -54,19 +60,40 @@ export function ReportForm({
   defaultSurveyId,
   writer,
   organizationId,
+  returnTo,
+  politicos = [],
+  defaultPoliticoId,
+  defaultKind = "ejecutivo",
+  defaultAudience = "",
+  defaultFocus = "",
+  hideKind = false,
+  submitLabel = "Generar informe",
+  compact = false,
 }: {
   surveys: { id: string; title: string; completed: number }[];
   defaultSurveyId?: string;
   writer: WriterMode;
   organizationId?: string;
+  returnTo?: string;
+  politicos?: { id: string; full_name: string }[];
+  defaultPoliticoId?: string;
+  defaultKind?: ReportKind;
+  defaultAudience?: string;
+  defaultFocus?: string;
+  hideKind?: boolean;
+  submitLabel?: string;
+  compact?: boolean;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(generateReportAction, {});
 
   const eligible = surveys.filter((s) => s.completed >= 10);
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form action={formAction} className={compact ? "space-y-4" : "space-y-5"}>
       {organizationId ? <input type="hidden" name="org" value={organizationId} /> : null}
+      {returnTo ? <input type="hidden" name="volver" value={returnTo} /> : null}
+      {defaultPoliticoId ? <input type="hidden" name="politico_ids" value={defaultPoliticoId} /> : null}
+      {hideKind ? <input type="hidden" name="kind" value={defaultKind} /> : null}
       {writer === "missing" ? (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--warning-soft)] p-4 text-sm text-[var(--warning)]">
           <strong className="font-semibold">Falta la clave de Gemini.</strong> Cargala como secreto
@@ -98,18 +125,24 @@ export function ReportForm({
         </Select>
       </Field>
 
-      <Field label="Tipo de informe">
-        <Select name="kind" defaultValue="ejecutivo">
-          {(Object.keys(REPORT_KIND_LABEL) as ReportKind[]).map((k) => (
-            <option key={k} value={k}>
-              {REPORT_KIND_LABEL[k]} — {KIND_HINT[k]}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {!hideKind ? (
+        <Field label="Tipo de informe">
+          <Select name="kind" defaultValue={defaultKind}>
+            {(Object.keys(REPORT_KIND_LABEL) as ReportKind[]).map((k) => (
+              <option key={k} value={k}>
+                {REPORT_KIND_LABEL[k]} — {KIND_HINT[k]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
 
       <Field label="Audiencia" hint="Opcional. A quién va dirigido el documento.">
-        <Input name="audience" placeholder="Intendencia y gabinete municipal" />
+        <Input
+          name="audience"
+          defaultValue={defaultAudience}
+          placeholder="Intendencia y gabinete municipal"
+        />
       </Field>
 
       <Field
@@ -118,18 +151,40 @@ export function ReportForm({
       >
         <Textarea
           name="focus"
-          rows={3}
+          rows={compact ? 3 : 3}
+          defaultValue={defaultFocus}
           placeholder="Prestar especial atención a la agenda de seguridad y a las diferencias entre zonas."
         />
       </Field>
 
+      {!defaultPoliticoId && politicos.length ? (
+        <Field
+          label="Enviar al perfil político"
+          hint="Opcional. El informe queda en la biblioteca y también en el perfil del político."
+        >
+          <Select name="politico_ids" defaultValue="">
+            <option value="">No enviar todavía</option>
+            {politicos.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name || "Sin nombre"}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
       {state.error ? <FormMessage>{state.error}</FormMessage> : null}
 
-      <p className="text-xs leading-relaxed text-[var(--muted)]">
-        El documento incluye tapa fotográfica, gráficos de los agregados y descarga en PDF.
-      </p>
+      {!compact ? (
+        <p className="text-xs leading-relaxed text-[var(--muted)]">
+          El documento incluye tapa fotográfica, gráficos de los agregados y descarga en PDF.
+        </p>
+      ) : null}
 
-      <GenerateButton disabled={writer === "missing" || eligible.length === 0} />
+      <GenerateButton
+        disabled={writer === "missing" || eligible.length === 0}
+        label={submitLabel}
+      />
 
       {eligible.length === 0 ? (
         <p className="text-center text-xs text-[var(--muted)]">

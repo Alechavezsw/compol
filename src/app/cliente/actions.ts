@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { requireClientViewer, requireOrganization } from "@/lib/auth";
 import { resolveClientOrganization } from "@/lib/admin-org";
 import { computeAnalytics, keyFindings, loadSurveyData, type AnalyticsFilters } from "@/lib/analytics";
 import { askAboutSurvey, generateSurveyReport, isGeminiConfigured } from "@/lib/ai/gemini";
-import { humanizeAiError, isGeminiBillingError } from "@/lib/ai/gateway";
+import { humanizeAiError, shouldFallbackToLocalReport } from "@/lib/ai/gateway";
 import { answerLocally } from "@/lib/ai/local-answer";
 import { isDemoMode } from "@/lib/demo/mode";
 import { buildLocalReport } from "@/lib/demo/report";
@@ -18,6 +18,7 @@ import { STATUS_FLOW, isExpired } from "@/lib/survey-status";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { computeSocial, socialBriefing } from "@/lib/social/analytics";
 import { addDays, todayKey } from "@/lib/stats";
+import { politicoIdFromReturnPath, safePoliticoProfilePath } from "@/lib/utils";
 import type { SocialPost } from "@/lib/types";
 import type {
   QuestionLogic,
@@ -75,6 +76,37 @@ async function ownedSurvey(supabase: Supabase, surveyId: string, organizationId:
     .eq("organization_id", organizationId)
     .maybeSingle();
   return data;
+}
+
+type SurveyRow = NonNullable<Awaited<ReturnType<typeof ownedSurvey>>>;
+
+/**
+ * Edición de encuesta: org_admin de la org dueña, o administración central
+ * (que entra al panel cliente sin organization_id propio).
+ */
+async function requireManagedSurvey(surveyId: string): Promise<{
+  viewer: Awaited<ReturnType<typeof requireClientViewer>>;
+  supabase: Supabase;
+  survey: SurveyRow | null;
+}> {
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    redirect("/acceso-denegado?motivo=rol");
+  }
+  const supabase = await createClient();
+  if (!surveyId) return { viewer, supabase, survey: null };
+
+  if (viewer.isCentralAdmin) {
+    const { data } = await supabase.from("surveys").select("*").eq("id", surveyId).maybeSingle();
+    return { viewer, supabase, survey: (data as SurveyRow | null) ?? null };
+  }
+
+  if (!viewer.organization) redirect("/acceso-denegado?motivo=sin-organizacion");
+  return {
+    viewer,
+    supabase,
+    survey: await ownedSurvey(supabase, surveyId, viewer.organization.id),
+  };
 }
 
 async function completedCount(supabase: Supabase, surveyId: string) {
@@ -159,7 +191,16 @@ export async function createProjectAction(
 // ---------------------------------------------------------------------------
 
 export async function createSurveyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede crear encuestas." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para la encuesta." };
+  const { profile } = viewer;
 
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim() || null;
@@ -198,16 +239,10 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
     if (!project) return { error: "El proyecto elegido no existe." };
   }
 
-  // El alta ya está autorizada (org_admin de esta org). Se escribe con
-  // service role para no chocar con RLS si la sesión no viaja al insert.
-  let writer = supabase;
-  try {
-    writer = createAdminClient();
-  } catch {
-    writer = supabase;
-  }
-
-  const { data, error } = await writer
+  // Alta con la sesión del usuario: RLS (is_org_manager) ya cubre org_admin y
+  // super_admin. No usamos service role acá: una clave vacía/incorrecta devolvía
+  // "Invalid API key" y tumbaba el alta.
+  const { data, error } = await supabase
     .from("surveys")
     .insert({
       organization_id: organization.id,
@@ -228,7 +263,16 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
     .select("id")
     .single();
 
-  if (error || !data) return { error: `No se pudo crear la encuesta: ${error?.message}` };
+  if (error || !data) {
+    const msg = error?.message ?? "error desconocido";
+    if (/invalid api key/i.test(msg)) {
+      return {
+        error:
+          "No se pudo crear la encuesta: la clave de API de Supabase no es válida. Revisá NEXT_PUBLIC_SUPABASE_ANON_KEY en el entorno.",
+      };
+    }
+    return { error: `No se pudo crear la encuesta: ${msg}` };
+  }
 
   if (copyFrom) {
     const copied = await copyQuestionnaire(supabase, copyFrom, data.id);
@@ -236,16 +280,17 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
   }
 
   revalidatePath("/cliente/encuestas");
-  redirect(`/cliente/encuestas/${data.id}${copyFrom ? "?aviso=copiado" : ""}`);
+  revalidatePath("/admin/politicos");
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  if (back) redirect(back);
+  const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
+  redirect(`/cliente/encuestas/${data.id}${copyFrom ? `${orgQs ? `${orgQs}&` : "?"}aviso=copiado` : orgQs}`);
 }
 
 export async function updateSurveyStatusAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
-
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "") as SurveyStatus;
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, id, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(id);
   if (!survey) return;
 
   if (!STATUS_FLOW[survey.status as SurveyStatus]?.includes(status)) flash(id, "transicion");
@@ -274,11 +319,9 @@ export async function updateSurveyStatusAction(formData: FormData) {
 
 /** Extiende, cambia o quita la fecha de cierre. Sin fecha, la encuesta sigue abierta hasta cerrarla a mano. */
 export async function updateSurveyScheduleAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const raw = String(formData.get("ends_at") ?? "").trim();
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, id, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(id);
   if (!survey) return;
 
   let endsAt: string | null = null;
@@ -296,17 +339,66 @@ export async function updateSurveyScheduleAction(formData: FormData) {
   flash(id, endsAt ? "fecha-actualizada" : "fecha-quitada");
 }
 
-export async function duplicateSurveyAction(formData: FormData) {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+/** Título, objetivo, ámbito, meta, metodología y proyecto. */
+export async function updateSurveyDetailsAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
-  const supabase = await createClient();
-  const source = await ownedSurvey(supabase, id, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(id);
+  if (!survey) return { error: "No se encontró la encuesta." };
+
+  const title = String(formData.get("title") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim() || null;
+  const geography = String(formData.get("geography") ?? "").trim() || null;
+  const methodology = String(formData.get("methodology") ?? "").trim() || null;
+  const target = Number(formData.get("target_responses") ?? 0);
+  const projectId = String(formData.get("project_id") ?? "") || null;
+
+  if (title.length < 5) return { error: "El título es demasiado corto." };
+  if (title.length > 160) return { error: "El título es demasiado largo (máximo 160 caracteres)." };
+  if (!Number.isInteger(target) || target < 1 || target > 100000) {
+    return { error: "La meta de casos tiene que ser un número entero entre 1 y 100.000." };
+  }
+
+  if (projectId) {
+    const { data: project } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("organization_id", survey.organization_id)
+      .maybeSingle();
+    if (!project) return { error: "El proyecto no pertenece a la organización de la encuesta." };
+  }
+
+  const { error } = await supabase
+    .from("surveys")
+    .update({
+      title,
+      description,
+      geography,
+      methodology,
+      target_responses: target,
+      project_id: projectId,
+    })
+    .eq("id", id);
+  if (error) return { error: `No se pudo guardar: ${error.message}` };
+
+  revalidatePath(`/cliente/encuestas/${id}`);
+  revalidatePath("/cliente/encuestas");
+  revalidatePath("/admin/encuestas");
+  return { ok: "Ficha del operativo actualizada." };
+}
+
+export async function duplicateSurveyAction(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const { viewer, supabase, survey: source } = await requireManagedSurvey(id);
   if (!source) return;
 
   const { data } = await supabase
     .from("surveys")
     .insert({
-      organization_id: organization.id,
+      organization_id: source.organization_id,
       project_id: source.project_id,
       title: `${source.title} (nueva ola)`.slice(0, 160),
       description: source.description,
@@ -314,7 +406,7 @@ export async function duplicateSurveyAction(formData: FormData) {
       methodology: source.methodology,
       target_responses: source.target_responses,
       status: "borrador",
-      created_by: profile.id,
+      created_by: viewer.profile.id,
       web_enabled: source.web_enabled,
       public_token: source.web_enabled ? newPublicToken(source.title) : null,
       web_settings: source.web_settings ?? {},
@@ -391,16 +483,12 @@ async function copyQuestionnaire(
 }
 
 export async function copyQuestionnaireAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const targetId = String(formData.get("survey_id") ?? "");
   const sourceId = String(formData.get("source_id") ?? "");
-  const supabase = await createClient();
-
-  const [target, source] = await Promise.all([
-    ownedSurvey(supabase, targetId, organization.id),
-    ownedSurvey(supabase, sourceId, organization.id),
-  ]);
-  if (!target || !source) return;
+  const { supabase, survey: target } = await requireManagedSurvey(targetId);
+  if (!target) return;
+  const source = await ownedSurvey(supabase, sourceId, target.organization_id);
+  if (!source) return;
   if (target.status !== "borrador") flash(targetId, "transicion");
   if ((await loadQuestions(supabase, targetId)).length) flash(targetId, "no-vacia");
 
@@ -420,8 +508,6 @@ function readNumber(formData: FormData, key: string) {
 }
 
 export async function addQuestionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
-
   const surveyId = String(formData.get("survey_id") ?? "");
   const text = String(formData.get("text") ?? "").trim();
   const type = String(formData.get("type") ?? "opcion_unica") as QuestionType;
@@ -467,8 +553,7 @@ export async function addQuestionAction(_prev: ActionState, formData: FormData):
     }
   }
 
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
   if (survey.status === "cerrada") return { error: "La encuesta está cerrada: reabrila para modificar el cuestionario." };
 
@@ -556,7 +641,6 @@ export async function addQuestionAction(_prev: ActionState, formData: FormData):
 }
 
 export async function updateQuestionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const text = String(formData.get("text") ?? "").trim();
@@ -566,8 +650,7 @@ export async function updateQuestionAction(_prev: ActionState, formData: FormDat
 
   if (text.length < 3 || text.length > 500) return { error: "El enunciado tiene que tener entre 3 y 500 caracteres." };
 
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
   const { data: question } = await supabase
     .from("questions")
@@ -597,12 +680,11 @@ export async function updateQuestionAction(_prev: ActionState, formData: FormDat
 }
 
 export async function clearLogicAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const which = String(formData.get("which") ?? "");
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
 
   const { data: question } = await supabase.from("questions").select("logic").eq("id", id).eq("survey_id", surveyId).maybeSingle();
   if (!question) return;
@@ -614,11 +696,10 @@ export async function clearLogicAction(formData: FormData) {
 }
 
 export async function deleteQuestionAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
 
   // Borrar una pregunta con respuestas borra datos de campo en cascada.
   const { count } = await supabase.from("answers").select("id", { count: "exact", head: true }).eq("question_id", id);
@@ -638,14 +719,13 @@ export async function deleteQuestionAction(formData: FormData) {
 }
 
 export async function moveQuestionAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const id = String(formData.get("id") ?? "");
   const surveyId = String(formData.get("survey_id") ?? "");
   const direction = String(formData.get("direction") ?? "");
   if (!["up", "down"].includes(direction)) return;
 
-  const supabase = await createClient();
-  if (!(await ownedSurvey(supabase, surveyId, organization.id))) return;
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
+  if (!survey) return;
   const questions = await loadQuestions(supabase, surveyId);
 
   const index = questions.findIndex((q) => q.id === id);
@@ -673,10 +753,8 @@ export async function moveQuestionAction(formData: FormData) {
 // ---------------------------------------------------------------------------
 
 export async function updateWebChannelAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return { error: "No se encontró la encuesta." };
 
   const enabled = formData.get("web_enabled") === "on";
@@ -722,10 +800,8 @@ export async function updateWebChannelAction(_prev: ActionState, formData: FormD
 }
 
 export async function regenerateTokenAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
   const surveyId = String(formData.get("survey_id") ?? "");
-  const supabase = await createClient();
-  const survey = await ownedSurvey(supabase, surveyId, organization.id);
+  const { supabase, survey } = await requireManagedSurvey(surveyId);
   if (!survey) return;
   // Cambiar el token invalida los links y widgets ya publicados: se usa si se filtró.
   await supabase.from("surveys").update({ public_token: newPublicToken(survey.title) }).eq("id", surveyId);
@@ -751,12 +827,23 @@ export async function createDirigenteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede crear dirigentes." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para el dirigente." };
 
   const name = String(formData.get("name") ?? "").trim();
   const role = String(formData.get("role") ?? "").trim() || null;
   const affiliation = String(formData.get("affiliation") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const back =
+    safePoliticoProfilePath(String(formData.get("volver") ?? "")) ??
+    (viewer.isCentralAdmin ? `/cliente/dirigentes?org=${organization.id}` : "/cliente/dirigentes");
 
   if (name.length < 3) return { error: "Ingresá el nombre del dirigente." };
 
@@ -769,7 +856,7 @@ export async function createDirigenteAction(
       role,
       affiliation,
       notes,
-      created_by: profile.id,
+      created_by: viewer.profile.id,
     })
     .select("id")
     .single();
@@ -777,6 +864,11 @@ export async function createDirigenteAction(
   if (error || !data) return { error: `No se pudo crear la ficha: ${error?.message}` };
 
   revalidatePath("/cliente/dirigentes");
+  revalidatePath("/admin/politicos");
+  if (safePoliticoProfilePath(String(formData.get("volver") ?? ""))) {
+    revalidatePath(back);
+    redirect(back);
+  }
   redirect(`/cliente/dirigentes/${data.id}`);
 }
 
@@ -945,9 +1037,8 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
         });
       } catch (modelError) {
         const raw = modelError instanceof Error ? modelError.message : "";
-        // Sin crédito de Gemini, igual entregamos el informe con la plantilla
-        // sobre las mismas cifras agregadas para no dejar el flujo cortado.
-        if (isGeminiBillingError(raw)) {
+        // Sin crédito / Edge Function caída: plantilla local con las mismas cifras.
+        if (shouldFallbackToLocalReport(raw)) {
           generated = buildLocalReport(localParams);
         } else {
           throw modelError;
@@ -971,9 +1062,122 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
     return { error: `El modelo no pudo generar el informe: ${message}` };
   }
 
+  const shareIds = collectPoliticoShareIds(formData);
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  const fromPolitico = politicoIdFromReturnPath(back);
+  if (fromPolitico) shareIds.push(fromPolitico);
+  await shareReportWithPoliticos(supabase, report.id, shareIds, profile.id, organization.id);
+
   revalidatePath("/cliente/informes");
+  revalidatePath("/admin/politicos");
+  for (const pid of new Set(shareIds)) revalidatePath(`/admin/politicos/${pid}`);
+  if (back) redirect(back);
   const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/informes/${report.id}${orgQs}`);
+}
+
+function collectPoliticoShareIds(formData: FormData) {
+  return formData
+    .getAll("politico_ids")
+    .map((v) => String(v).trim())
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+}
+
+async function shareReportWithPoliticos(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  reportId: string,
+  politicoIds: string[],
+  sentBy: string,
+  organizationId: string,
+) {
+  const unique = [...new Set(politicoIds)];
+  if (!unique.length) return;
+  const { data: targets } = await supabase
+    .from("profiles")
+    .select("id, organization_id")
+    .eq("role", "politico")
+    .in("id", unique);
+  // Misma org, o sin org (alta central pendiente de asignación).
+  const ok = (targets ?? [])
+    .filter((t) => !t.organization_id || t.organization_id === organizationId)
+    .map((t) => t.id);
+  if (!ok.length) return;
+  const sentAt = new Date().toISOString();
+  await supabase.from("politico_report_shares").upsert(
+    ok.map((politico_id) => ({
+      report_id: reportId,
+      politico_id,
+      sent_by: sentBy,
+      sent_at: sentAt,
+    })),
+    { onConflict: "report_id,politico_id" },
+  );
+
+  const { data: report } = await supabase
+    .from("ai_reports")
+    .select("id, title, organization_id")
+    .eq("id", reportId)
+    .maybeSingle();
+  if (report) {
+    await supabase.from("notifications").insert(
+      ok.map((user_id) => ({
+        user_id,
+        kind: "report_shared",
+        title: "Nuevo informe para tu lectura",
+        body: report.title,
+        href: `/cliente/informes/${report.id}`,
+        meta: { report_id: report.id },
+      })),
+    );
+  }
+}
+
+export async function sendReportToPoliticosAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede enviar informes." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo." };
+
+  const reportId = String(formData.get("report_id") ?? "");
+  const politicoIds = collectPoliticoShareIds(formData);
+  if (!reportId) return { error: "Falta el informe." };
+  if (!politicoIds.length) return { error: "Elegí al menos un político." };
+
+  const supabase = await createClient();
+  const { data: report } = await supabase
+    .from("ai_reports")
+    .select("id, status, organization_id")
+    .eq("id", reportId)
+    .eq("organization_id", organization.id)
+    .maybeSingle();
+  if (!report) return { error: "No se encontró el informe." };
+  if (report.status !== "listo") return { error: "Solo se pueden enviar informes listos." };
+
+  await shareReportWithPoliticos(
+    supabase,
+    reportId,
+    politicoIds,
+    viewer.profile.id,
+    organization.id,
+  );
+  revalidatePath("/cliente/informes");
+  revalidatePath(`/cliente/informes/${reportId}`);
+  revalidatePath("/admin/politicos");
+  for (const pid of politicoIds) revalidatePath(`/admin/politicos/${pid}`);
+  return {
+    ok:
+      politicoIds.length === 1
+        ? "Informe enviado al perfil del político."
+        : `Informe enviado a ${politicoIds.length} políticos.`,
+  };
 }
 
 export type AskResult = { ok: boolean; answer?: string; source?: string; error?: string };
@@ -1028,7 +1232,13 @@ export async function askSurveyAction(payload: {
 }
 
 export async function deleteReportAction(formData: FormData) {
-  const { organization } = await requireOrganization([...MANAGERS]);
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") return;
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return;
 
   const id = String(formData.get("id") ?? "");
   if (!id) return;
@@ -1036,4 +1246,5 @@ export async function deleteReportAction(formData: FormData) {
   const supabase = await createClient();
   await supabase.from("ai_reports").delete().eq("id", id).eq("organization_id", organization.id);
   revalidatePath("/cliente/informes");
+  revalidatePath("/admin/politicos");
 }

@@ -34,6 +34,8 @@ import { Badge, SurveyStatusBadge } from "@/components/ui/badge";
 import { QuestionForm, type BranchSource } from "./question-form";
 import { QuestionEditor } from "./question-editor";
 import { WebChannelCard } from "./web-channel-card";
+import { SurveyDetailsEditor } from "./survey-details-editor";
+import { SurveyAssignPanel } from "./survey-assign-panel";
 import {
   clearLogicAction,
   copyQuestionnaireAction,
@@ -73,7 +75,8 @@ export default async function EncuestaDetallePage({
   const supabase = await createClient();
 
   let surveyQuery = supabase.from("surveys").select("*").eq("id", id);
-  if (!isCentralAdmin && organization) {
+  // Político sin org (o con acceso por informe compartido): no forzar org propia.
+  if (!isCentralAdmin && organization && profile.role !== "politico") {
     surveyQuery = surveyQuery.eq("organization_id", organization.id);
   }
   const { data: surveyRow } = await surveyQuery.maybeSingle();
@@ -81,25 +84,42 @@ export default async function EncuestaDetallePage({
   if (!surveyRow) notFound();
   const survey = surveyRow as Survey;
 
+  // super_admin / org_admin editan; el político solo lee (con o sin org).
   const canManage = roleCanManage(profile.role);
   const orgId = organization?.id ?? survey.organization_id;
 
-  const [questions, { data: assignmentRows }, responses, { data: otherSurveys }, h] = await Promise.all([
-    loadQuestions(supabase, id),
-    supabase.from("survey_assignments").select("*, profiles(id, full_name, is_active)").eq("survey_id", id),
-    fetchAll<{ status: string; channel: string; surveyor_id: string | null }>((from, to) =>
-      supabase.from("responses").select("status, channel, surveyor_id").eq("survey_id", id).order("id").range(from, to),
-    ),
-    supabase
-      .from("surveys")
-      .select("id, title")
-      .eq("organization_id", orgId)
-      .neq("id", id)
-      .order("updated_at", { ascending: false }),
-    headers(),
-  ]);
+  const [questions, { data: assignmentRows }, responses, { data: otherSurveys }, { data: projectRows }, { data: surveyorRows }, h] =
+    await Promise.all([
+      loadQuestions(supabase, id),
+      supabase.from("survey_assignments").select("*, profiles(id, full_name, is_active)").eq("survey_id", id),
+      fetchAll<{ status: string; channel: string; surveyor_id: string | null }>((from, to) =>
+        supabase.from("responses").select("status, channel, surveyor_id").eq("survey_id", id).order("id").range(from, to),
+      ),
+      supabase
+        .from("surveys")
+        .select("id, title")
+        .eq("organization_id", orgId)
+        .neq("id", id)
+        .order("updated_at", { ascending: false }),
+      supabase.from("projects").select("id, name").eq("organization_id", orgId).order("name"),
+      isCentralAdmin
+        ? supabase
+            .from("profiles")
+            .select("id, full_name")
+            .eq("role", "surveyor")
+            .eq("organization_id", survey.organization_id)
+            .eq("is_active", true)
+            .order("full_name")
+        : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
+      headers(),
+    ]);
 
   const assignments = assignmentRows ?? [];
+  const projects = projectRows ?? [];
+  const assignedIds = new Set(assignments.map((a) => a.surveyor_id));
+  const assignableSurveyors = (surveyorRows ?? [])
+    .filter((s) => !assignedIds.has(s.id))
+    .map((s) => ({ id: s.id, name: s.full_name }));
   const completed = responses.filter((r) => r.status === "completada");
   const webCount = completed.filter((r) => r.channel === "web").length;
   const doneBySurveyor = new Map<string, number>();
@@ -190,6 +210,33 @@ export default async function EncuestaDetallePage({
           La fecha de cierre ({formatDate(survey.ends_at)}) ya pasó: la encuesta dejó de recibir respuestas, por web y en
           campo. {canManage ? "Extendé la fecha o cerrala." : "Pedile a quien administra la encuesta que la extienda o la cierre."}
         </Notice>
+      ) : null}
+
+      {canManage ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Ficha del operativo</CardTitle>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Título, ámbito, meta y metodología. El cuestionario se arma más abajo.
+              </p>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <SurveyDetailsEditor
+              survey={{
+                id: survey.id,
+                title: survey.title,
+                description: survey.description,
+                geography: survey.geography,
+                methodology: survey.methodology,
+                target_responses: survey.target_responses,
+                project_id: survey.project_id,
+              }}
+              projects={projects}
+            />
+          </CardContent>
+        </Card>
       ) : null}
 
       {/* ------------------------------------------------ estado y avance */}
@@ -520,7 +567,9 @@ export default async function EncuestaDetallePage({
                 <CardTitle>Equipo de campo</CardTitle>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted)]">
                   <ShieldCheck className="size-3.5" />
-                  Lo asigna y gestiona la administración central.
+                  {isCentralAdmin
+                    ? "Asigná encuestadores y cuotas desde acá o desde Encuestadores."
+                    : "Lo asigna y gestiona la administración central."}
                 </p>
               </div>
             </CardHeader>
@@ -528,7 +577,11 @@ export default async function EncuestaDetallePage({
               {assignments.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)]">
                   Todavía no hay encuestadores asignados.{" "}
-                  {survey.web_enabled ? "Esta encuesta igual puede recibir respuestas por web." : "Pedile a la administración central que arme el equipo."}
+                  {isCentralAdmin
+                    ? "Usá el formulario de abajo."
+                    : survey.web_enabled
+                      ? "Esta encuesta igual puede recibir respuestas por web."
+                      : "Pedile a la administración central que arme el equipo."}
                 </p>
               ) : (
                 assignments.map((a) => {
@@ -555,6 +608,18 @@ export default async function EncuestaDetallePage({
                   <Target className="size-3.5" />
                   Las cuotas cubren {formatNumber(totalQuota)} de {formatNumber(survey.target_responses)} casos.
                 </p>
+              ) : null}
+              {isCentralAdmin && survey.status !== "cerrada" ? (
+                <SurveyAssignPanel
+                  surveyId={id}
+                  surveyors={assignableSurveyors}
+                  remaining={survey.target_responses - totalQuota}
+                />
+              ) : null}
+              {isCentralAdmin ? (
+                <ButtonLink href={`/admin/encuestadores?org=${survey.organization_id}`} variant="outline" size="sm">
+                  Ver equipo en Encuestadores
+                </ButtonLink>
               ) : null}
             </CardContent>
           </Card>

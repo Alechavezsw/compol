@@ -3,13 +3,32 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { requireOrganization } from "@/lib/auth";
+import { requireClientViewer, requireOrganization } from "@/lib/auth";
+import { resolveClientOrganization } from "@/lib/admin-org";
 import { generateRadarReport, isGeminiConfigured } from "@/lib/ai/gemini";
-import { humanizeAiError, isGeminiBillingError } from "@/lib/ai/gateway";
+import { humanizeAiError, shouldFallbackToLocalReport } from "@/lib/ai/gateway";
 import { buildLocalRadarReport } from "@/lib/demo/report";
 import { isDemoMode } from "@/lib/demo/mode";
+import type { Organization, Profile } from "@/lib/types";
+
+/** Admin de org o administración central con `org` en el formulario. */
+async function requireRadarWriter(formData?: FormData): Promise<
+  { organization: Organization; profile: Profile; error?: undefined } | { error: string; organization?: undefined; profile?: undefined }
+> {
+  const viewer = await requireClientViewer();
+  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+    return { error: "Solo la administración puede cargar el radar." };
+  }
+  const organization = await resolveClientOrganization(
+    viewer,
+    formData ? String(formData.get("org") ?? "") || undefined : undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para el radar." };
+  return { organization, profile: viewer.profile };
+}
 import { computeSocial } from "@/lib/social/analytics";
 import { addDays, todayKey } from "@/lib/stats";
+import { politicoIdFromReturnPath, safePoliticoProfilePath } from "@/lib/utils";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   classifyPosts,
@@ -496,7 +515,9 @@ export async function listenMetaAction(): Promise<SocialActionState> {
 }
 
 export async function importSocialAction(_prev: SocialActionState, formData: FormData): Promise<SocialActionState> {
-  const { organization } = await requireOrganization(["org_admin"]);
+  const access = await requireRadarWriter(formData);
+  if (access.error || !access.organization) return { error: access.error ?? "Sin organismo." };
+  const { organization } = access;
   const mode = String(formData.get("mode") ?? "csv");
 
   let raw: RawPost[] = [];
@@ -565,6 +586,7 @@ export async function importSocialAction(_prev: SocialActionState, formData: For
     }
     revalidatePath("/cliente/redes");
     revalidatePath("/cliente");
+    revalidatePath("/admin/politicos");
     return {
       ok: `${result.inserted} publicaciones guardadas${result.duplicates ? ` · ${result.duplicates} duplicadas` : ""}${skipped ? ` · ${skipped} filas vacías` : ""}.`,
     };
@@ -697,8 +719,9 @@ export async function reclassifyAction(_prev: SocialActionState, _formData: Form
 }
 
 export async function analyzeRadarAction(_prev: SocialActionState, formData: FormData): Promise<SocialActionState> {
-  // Generar un informe escribe en la biblioteca: el político y el analista solo leen.
-  const { organization, profile } = await requireOrganization(["org_admin"]);
+  const writer = await requireRadarWriter(formData);
+  if (writer.error || !writer.organization || !writer.profile) return { error: writer.error ?? "No se pudo abrir el radar." };
+  const { organization, profile } = writer;
   const useLocalWriter = !isGeminiConfigured() && isDemoMode();
   if (!isGeminiConfigured() && !useLocalWriter) {
     return { error: "Falta la capa de IA. Cargá las claves de JEV o Gemini en Supabase." };
@@ -744,13 +767,14 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
       focus: `radar:${days}`,
       created_by: profile.id,
     })
-    .select("id")
+    .select("id, title")
     .single();
 
   if (insertError || !report) {
     return { error: `No se pudo iniciar el informe: ${insertError?.message}` };
   }
 
+  let reportTitle = report.title;
   try {
     let generated;
     if (useLocalWriter) {
@@ -765,7 +789,7 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
         });
       } catch (modelError) {
         const raw = modelError instanceof Error ? modelError.message : "";
-        if (isGeminiBillingError(raw)) {
+        if (shouldFallbackToLocalReport(raw)) {
           generated = buildLocalRadarReport({ social, organizationName: organization.name });
         } else {
           throw modelError;
@@ -773,6 +797,7 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
       }
     }
 
+    reportTitle = generated.title;
     await supabase
       .from("ai_reports")
       .update({
@@ -789,7 +814,52 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
     return { error: `La IA no pudo armar el informe: ${message}` };
   }
 
+  const shareIds = formData
+    .getAll("politico_ids")
+    .map((v) => String(v).trim())
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  const fromPolitico = politicoIdFromReturnPath(back);
+  if (fromPolitico) shareIds.push(fromPolitico);
+  if (shareIds.length) {
+    const unique = [...new Set(shareIds)];
+    const { data: targets } = await supabase
+      .from("profiles")
+      .select("id, organization_id")
+      .eq("role", "politico")
+      .in("id", unique);
+    const ok = (targets ?? [])
+      .filter((t) => !t.organization_id || t.organization_id === organization.id)
+      .map((t) => t.id);
+    if (ok.length) {
+      const sentAt = new Date().toISOString();
+      await supabase.from("politico_report_shares").upsert(
+        ok.map((politico_id) => ({
+          report_id: report.id,
+          politico_id,
+          sent_by: profile.id,
+          sent_at: sentAt,
+        })),
+        { onConflict: "report_id,politico_id" },
+      );
+      await supabase.from("notifications").insert(
+        ok.map((user_id) => ({
+          user_id,
+          kind: "report_shared",
+          title: "Nuevo informe del radar",
+          body: reportTitle,
+          href: `/cliente/informes/${report.id}`,
+          meta: { report_id: report.id },
+        })),
+      );
+      for (const pid of ok) revalidatePath(`/admin/politicos/${pid}`);
+    }
+  }
+
   revalidatePath("/cliente/informes");
   revalidatePath("/cliente/redes");
-  redirect(`/cliente/informes/${report.id}`);
+  revalidatePath("/admin/politicos");
+  if (back) redirect(back);
+  const orgQs = profile.role === "super_admin" ? `?org=${organization.id}` : "";
+  redirect(`/cliente/informes/${report.id}${orgQs}`);
 }
