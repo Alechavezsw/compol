@@ -719,9 +719,13 @@ export async function reclassifyAction(_prev: SocialActionState, _formData: Form
 }
 
 export async function analyzeRadarAction(_prev: SocialActionState, formData: FormData): Promise<SocialActionState> {
-  const writer = await requireRadarWriter(formData);
-  if (writer.error || !writer.organization || !writer.profile) return { error: writer.error ?? "No se pudo abrir el radar." };
-  const { organization, profile } = writer;
+  const viewer = await requireClientViewer();
+  const organization = await resolveClientOrganization(
+    viewer,
+    String(formData.get("org") ?? "") || undefined,
+  );
+  if (!organization) return { error: "Elegí un organismo para el informe del radar." };
+  const { profile } = viewer;
   const useLocalWriter = !isGeminiConfigured() && isDemoMode();
   if (!isGeminiConfigured() && !useLocalWriter) {
     return { error: "Falta la capa de IA. Cargá las claves de JEV o Gemini en Supabase." };
@@ -860,6 +864,6 @@ export async function analyzeRadarAction(_prev: SocialActionState, formData: For
   revalidatePath("/cliente/redes");
   revalidatePath("/admin/politicos");
   if (back) redirect(back);
-  const orgQs = profile.role === "super_admin" ? `?org=${organization.id}` : "";
+  const orgQs = viewer.isCentralAdmin ? `?org=${organization.id}` : "";
   redirect(`/cliente/informes/${report.id}${orgQs}`);
 }

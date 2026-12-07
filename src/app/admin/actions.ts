@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { isDemoMode } from "@/lib/demo/mode";
 import {
   createUserViaGateway,
   resetPasswordViaGateway,
@@ -196,63 +195,33 @@ export async function createUserAction(
   // Organización opcional: sirve para altas provisionales. Sin org, el usuario
   // queda en el listado central hasta que se lo asigne a un cliente.
 
-  if (isDemoMode()) {
-    const admin = createAdminClient();
-    const { data, error } = await admin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { full_name: fullName, role },
-    });
-    if (error || !data.user) {
-      return { error: `No se pudo crear el usuario: ${error?.message ?? "error desconocido"}` };
-    }
-    const { error: profileError } = await admin
+  // Preferimos la Edge Function: usa la service role del proyecto y no depende
+  // de SUPABASE_SERVICE_ROLE_KEY en el hosting de Next (que suele faltar o estar mal).
+  const viaGateway = await createUserViaGateway({
+    email,
+    password,
+    full_name: fullName,
+    role,
+    phone,
+    organization_id: role === "super_admin" ? null : organizationId,
+    incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
+    incidence_departments:
+      role === "super_admin" || role === "surveyor" ? [] : incidenceDepartments,
+  });
+  if (viaGateway.error) {
+    return { error: `No se pudo crear el usuario: ${viaGateway.error}` };
+  }
+
+  // Zona de incidencia: se guarda acá por si la Edge Function aún no está redeployada.
+  if (viaGateway.user_id && role !== "super_admin" && role !== "surveyor") {
+    const supabase = await createClient();
+    await supabase
       .from("profiles")
       .update({
-        full_name: fullName,
-        email,
-        phone,
-        role,
-        organization_id: role === "super_admin" ? null : organizationId,
-        incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
-        incidence_departments:
-          role === "super_admin" || role === "surveyor" || incidenceScope !== "departamentos"
-            ? []
-            : incidenceDepartments,
+        incidence_scope: incidenceScope,
+        incidence_departments: incidenceScope === "departamentos" ? incidenceDepartments : [],
       })
-      .eq("id", data.user.id);
-    if (profileError) {
-      return { error: `El usuario se creó pero no se pudo completar el perfil: ${profileError.message}` };
-    }
-  } else {
-    // La Edge Function de main crea la cuenta con la service role del proyecto.
-    // No se llama también a admin_create_user: las dos altas crearían dos usuarios.
-    const viaGateway = await createUserViaGateway({
-      email,
-      password,
-      full_name: fullName,
-      role,
-      phone,
-      organization_id: role === "super_admin" ? null : organizationId,
-      incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
-      incidence_departments:
-        role === "super_admin" || role === "surveyor" ? [] : incidenceDepartments,
-    });
-    if (viaGateway.error) {
-      return { error: `No se pudo crear el usuario: ${viaGateway.error}` };
-    }
-
-    if (viaGateway.user_id && role !== "super_admin" && role !== "surveyor") {
-      const supabase = await createClient();
-      await supabase
-        .from("profiles")
-        .update({
-          incidence_scope: incidenceScope,
-          incidence_departments: incidenceScope === "departamentos" ? incidenceDepartments : [],
-        })
-        .eq("id", viaGateway.user_id);
-    }
+      .eq("id", viaGateway.user_id);
   }
 
   revalidatePath("/admin/usuarios");
