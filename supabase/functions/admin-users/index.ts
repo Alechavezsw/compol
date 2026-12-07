@@ -66,11 +66,22 @@ Deno.serve(async (req) => {
       const phone = body.phone ? String(body.phone).trim() : null;
       const organizationIdRaw = body.organization_id ? String(body.organization_id).trim() : "";
       const organizationId = organizationIdRaw && UUID_RE.test(organizationIdRaw) ? organizationIdRaw : null;
+      const incidenceScopeRaw = body.incidence_scope ? String(body.incidence_scope).trim() : "";
+      const incidenceScope =
+        incidenceScopeRaw === "provincia" || incidenceScopeRaw === "departamentos"
+          ? incidenceScopeRaw
+          : null;
+      const incidenceDepartments = Array.isArray(body.incidence_departments)
+        ? [...new Set(body.incidence_departments.map((v) => String(v).trim()).filter(Boolean))]
+        : [];
 
       if (!email.includes("@")) return json({ error: "El correo no es válido." }, 400);
       if (password.length < 8) return json({ error: "La contraseña debe tener al menos 8 caracteres." }, 400);
       if (fullName.length < 3) return json({ error: "Ingresá el nombre y apellido." }, 400);
       if (!ROLES.has(role)) return json({ error: "Rol inválido." }, 400);
+      if (incidenceScope === "departamentos" && !incidenceDepartments.length) {
+        return json({ error: "Elegí al menos un departamento para la zona de incidencia." }, 400);
+      }
 
       if (organizationId) {
         const { data: org } = await admin.from("organizations").select("id").eq("id", organizationId).maybeSingle();
@@ -95,6 +106,11 @@ Deno.serve(async (req) => {
           phone,
           role,
           organization_id: role === "super_admin" ? null : organizationId,
+          incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
+          incidence_departments:
+            role === "super_admin" || role === "surveyor" || incidenceScope !== "departamentos"
+              ? []
+              : incidenceDepartments,
         })
         .eq("id", data.user.id);
 

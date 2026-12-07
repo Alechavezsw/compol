@@ -9,6 +9,7 @@ import {
   toggleUserActiveViaGateway,
 } from "@/lib/admin-users";
 import { requireRole } from "@/lib/auth";
+import { isIncidenceScope, normalizeIncidenceDepartments } from "@/lib/incidence";
 import { pickOrgBrandColor } from "@/lib/org-visual";
 import { safeInternalPath, slugify } from "@/lib/utils";
 import type { InvoiceStatus, OrgStatus, OrgType, UserRole } from "@/lib/types";
@@ -177,11 +178,20 @@ export async function createUserAction(
   const role = String(formData.get("role") ?? "surveyor") as UserRole;
   const organizationId = String(formData.get("organization_id") ?? "") || null;
   const phone = String(formData.get("phone") ?? "").trim() || null;
+  const incidenceRaw = String(formData.get("incidence_scope") ?? "").trim();
+  const incidenceScope = isIncidenceScope(incidenceRaw) ? incidenceRaw : null;
+  const incidenceDepartments =
+    incidenceScope === "departamentos"
+      ? normalizeIncidenceDepartments(formData.getAll("incidence_departments").map(String))
+      : [];
 
   if (!email.includes("@")) return { error: "El correo no es válido." };
   if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres." };
   if (fullName.length < 3) return { error: "Ingresá el nombre y apellido." };
   if (!ROLES.includes(role)) return { error: "Rol inválido." };
+  if (incidenceScope === "departamentos" && !incidenceDepartments.length) {
+    return { error: "Elegí al menos un departamento para la zona de incidencia." };
+  }
   // Organización opcional: sirve para altas provisionales. Sin org, el usuario
   // queda en el listado central hasta que se lo asigne a un cliente.
 
@@ -194,9 +204,24 @@ export async function createUserAction(
     role,
     phone,
     organization_id: role === "super_admin" ? null : organizationId,
+    incidence_scope: role === "super_admin" || role === "surveyor" ? null : incidenceScope,
+    incidence_departments:
+      role === "super_admin" || role === "surveyor" ? [] : incidenceDepartments,
   });
   if (viaGateway.error) {
     return { error: `No se pudo crear el usuario: ${viaGateway.error}` };
+  }
+
+  // Zona de incidencia: se guarda acá por si la Edge Function aún no está redeployada.
+  if (viaGateway.user_id && role !== "super_admin" && role !== "surveyor") {
+    const supabase = await createClient();
+    await supabase
+      .from("profiles")
+      .update({
+        incidence_scope: incidenceScope,
+        incidence_departments: incidenceScope === "departamentos" ? incidenceDepartments : [],
+      })
+      .eq("id", viaGateway.user_id);
   }
 
   revalidatePath("/admin/usuarios");

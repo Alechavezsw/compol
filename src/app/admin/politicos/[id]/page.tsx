@@ -28,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/stat-card";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, ReportStatusBadge, SurveyStatusBadge } from "@/components/ui/badge";
+import { labelIncidence } from "@/lib/incidence";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { REPORT_KIND_LABEL, type AiReport, type Profile, type Survey } from "@/lib/types";
 import { ReportForm } from "@/app/cliente/informes/report-form";
@@ -220,6 +221,14 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
                   </span>
                 )}
               </p>
+              {labelIncidence(politico.incidence_scope, politico.incidence_departments) ? (
+                <p className="mt-1.5 text-sm text-[var(--muted)]">
+                  Zona de incidencia:{" "}
+                  <span className="text-[var(--foreground)]">
+                    {labelIncidence(politico.incidence_scope, politico.incidence_departments)}
+                  </span>
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">

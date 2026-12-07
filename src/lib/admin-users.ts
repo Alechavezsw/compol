@@ -44,6 +44,8 @@ export async function createUserViaGateway(input: {
   role: string;
   phone?: string | null;
   organization_id?: string | null;
+  incidence_scope?: string | null;
+  incidence_departments?: string[];
 }) {
   return invokeAdminUsers<{ ok: true; user_id: string }>({ action: "create", ...input });
 }

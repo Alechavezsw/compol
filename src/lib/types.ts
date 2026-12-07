@@ -54,6 +54,8 @@ export type Organization = {
   updated_at: string;
 }
 
+export type IncidenceScope = "provincia" | "departamentos";
+
 export type Profile = {
   id: string;
   organization_id: string | null;
@@ -63,6 +65,9 @@ export type Profile = {
   role: UserRole;
   avatar_url: string | null;
   is_active: boolean;
+  /** Provincia completa o selección de departamentos (San Juan). */
+  incidence_scope: IncidenceScope | null;
+  incidence_departments: string[];
   last_seen_at: string | null;
   created_at: string;
   updated_at: string;
