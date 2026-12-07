@@ -1,10 +1,13 @@
 import type {
+  AiCall,
   AiReport,
   Answer,
+  AppNotification,
   Dirigente,
   DirigenteMedicion,
   Invoice,
   Organization,
+  PoliticoReportShare,
   Profile,
   Project,
   Question,
@@ -390,6 +393,9 @@ export type DemoTables = {
   invoices: Invoice[];
   dirigentes: Dirigente[];
   dirigente_mediciones: DirigenteMedicion[];
+  politico_report_shares: PoliticoReportShare[];
+  notifications: AppNotification[];
+  ai_calls: AiCall[];
 };
 
 export function buildDemoData(): DemoTables {
@@ -1194,5 +1200,8 @@ export function buildDemoData(): DemoTables {
     invoices,
     dirigentes,
     dirigente_mediciones,
+    politico_report_shares: [],
+    notifications: [],
+    ai_calls: [],
   };
 }

@@ -28,6 +28,7 @@ const EMBEDS: Record<string, { fk: string; target: TableName }> = {
   "dirigentes.organizations": { fk: "organization_id", target: "organizations" },
   "dirigente_mediciones.dirigentes": { fk: "dirigente_id", target: "dirigentes" },
   "dirigente_mediciones.projects": { fk: "project_id", target: "projects" },
+  "politico_report_shares.ai_reports": { fk: "report_id", target: "ai_reports" },
 };
 
 const HAS_UPDATED_AT: TableName[] = ["organizations", "profiles", "surveys", "invoices", "dirigentes"];
@@ -129,7 +130,7 @@ function withDefaults(table: TableName, row: Row): Row {
 // que más importa mostrar, que es el aislamiento entre clientes.
 // ---------------------------------------------------------------------------
 function visibleRows(table: TableName, viewer: Profile | null, tables: DemoTables): Row[] {
-  const all = tables[table] as unknown as Row[];
+  const all = (tables[table] as unknown as Row[] | undefined) ?? [];
   if (!viewer) return [];
   if (viewer.role === "super_admin") return all;
 
@@ -204,6 +205,14 @@ function visibleRows(table: TableName, viewer: Profile | null, tables: DemoTable
     case "invoices":
       // La facturación es interna de la consultora: solo la ve super_admin
       // (ya resuelto arriba), ningún otro rol tiene acceso.
+      return [];
+    case "politico_report_shares":
+      return all.filter((r) => r.politico_id === viewer.id);
+    case "notifications":
+      return all.filter((r) => r.user_id === viewer.id);
+    case "ai_calls":
+      return all.filter((r) => r.organization_id === org);
+    default:
       return [];
   }
 }
@@ -427,7 +436,7 @@ class DemoQuery implements PromiseLike<Result<unknown>> {
 
   private async run(): Promise<Result<unknown>> {
     const tables = demoTables();
-    const store = tables[this.table] as unknown as Row[];
+    const store = ((tables[this.table] as unknown as Row[] | undefined) ?? []) as Row[];
 
     // --- escrituras -------------------------------------------------------
     if (this.mode === "insert" || this.mode === "upsert") {

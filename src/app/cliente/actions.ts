@@ -630,6 +630,9 @@ export async function addQuestionAction(_prev: ActionState, formData: FormData):
   }
 
   revalidatePath(`/cliente/encuestas/${surveyId}`);
+  revalidatePath("/admin/politicos", "layout");
+  const back = safePoliticoProfilePath(String(formData.get("volver") ?? ""));
+  if (back) redirect(back);
   const answered = await completedCount(supabase, surveyId);
   const optionalNote = live && isRequired ? " Quedó como opcional: la encuesta ya está en campo y los encuestadores tienen cargado el cuestionario anterior." : "";
   return {

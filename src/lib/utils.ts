@@ -22,18 +22,31 @@ export function safeInternalPath(raw: string | null | undefined): string | null 
   }
 }
 
-/** Solo perfiles de político en admin: `/admin/politicos/<uuid>`. */
+/** Solo perfiles de político en admin: `/admin/politicos/<uuid>` y query de la guía (`paso`, `encuesta`, `nueva`). */
 export function safePoliticoProfilePath(raw: string | null | undefined): string | null {
   const path = safeInternalPath(raw);
   if (!path) return null;
-  return /^\/admin\/politicos\/[0-9a-f-]{36}$/i.test(path) ? path : null;
+  const q = path.indexOf("?");
+  const pathname = q === -1 ? path : path.slice(0, q);
+  if (!/^\/admin\/politicos\/[0-9a-f-]{36}$/i.test(pathname)) return null;
+  if (q === -1) return pathname;
+
+  const params = new URLSearchParams(path.slice(q + 1));
+  const allowed = new URLSearchParams();
+  const paso = params.get("paso");
+  if (paso && /^[1-5]$/.test(paso)) allowed.set("paso", paso);
+  const encuesta = params.get("encuesta");
+  if (encuesta && /^[0-9a-f-]{36}$/i.test(encuesta)) allowed.set("encuesta", encuesta);
+  if (params.get("nueva") === "1") allowed.set("nueva", "1");
+  const qs = allowed.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
 }
 
 /** Extrae el id de político si `raw` es un perfil admin válido. */
 export function politicoIdFromReturnPath(raw: string | null | undefined): string | null {
   const path = safePoliticoProfilePath(raw);
   if (!path) return null;
-  return path.slice("/admin/politicos/".length);
+  return path.slice("/admin/politicos/".length).split("?")[0] || null;
 }
 
 const numberFmt = new Intl.NumberFormat("es-AR");

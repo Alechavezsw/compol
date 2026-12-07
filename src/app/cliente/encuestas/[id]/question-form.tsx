@@ -119,11 +119,14 @@ export function QuestionForm({
   sources,
   nextPosition = 1,
   wide = false,
+  returnTo,
 }: {
   surveyId: string;
   sources: BranchSource[];
   nextPosition?: number;
   wide?: boolean;
+  /** Si viene, al guardar la pregunta se vuelve a esa ficha (la guía del político). */
+  returnTo?: string;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(addQuestionAction, {});
   const [type, setType] = useState<QuestionType>("opcion_unica");
@@ -178,6 +181,7 @@ export function QuestionForm({
   return (
     <form key={formKey} action={formAction} className="space-y-5">
       <input type="hidden" name="survey_id" value={surveyId} />
+      {returnTo ? <input type="hidden" name="volver" value={returnTo} /> : null}
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="options" value={cleanOptions.join("\n")} />
       <input type="hidden" name="section" value={section} />
@@ -223,7 +227,7 @@ export function QuestionForm({
 
       <div>
         <p className="mb-2 text-[13px] font-medium text-[var(--foreground)]">Cómo se responde</p>
-        <div className={cn("grid gap-2", wide ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2")}>
+        <div className={cn("grid gap-2", wide ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 sm:grid-cols-2")}>
           {TYPE_META.map((t) => {
             const active = type === t.type;
             return (
@@ -232,7 +236,7 @@ export function QuestionForm({
                 type="button"
                 onClick={() => setType(t.type)}
                 className={cn(
-                  "flex items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all",
+                  "flex min-w-0 items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all",
                   active
                     ? "border-[var(--primary)] bg-[var(--primary-soft)] shadow-[0_10px_22px_-16px_var(--primary)]"
                     : "border-[var(--border)] bg-[var(--surface)] hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))] hover:bg-[var(--surface-2)]",
@@ -288,7 +292,7 @@ export function QuestionForm({
             })}
           </div>
 
-          <ol className="space-y-1.5">
+          <ol className={cn("space-y-1.5", wide && "lg:grid lg:grid-cols-2 lg:gap-x-3 lg:gap-y-1.5 lg:space-y-0")}>
             {options.map((option, i) => (
               <li key={`${formKey}-${i}`} className="flex items-center gap-2">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface)] text-[11px] font-semibold tabular-nums text-[var(--muted)]">

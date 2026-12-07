@@ -18,7 +18,13 @@ export function demoTables(): DemoTables {
   if (!holder[KEY]) {
     holder[KEY] = buildDemoData();
   }
-  return holder[KEY];
+  const data = holder[KEY];
+  // El dataset queda en memoria entre recargas: las tablas nuevas tienen que
+  // aparecer aunque el proceso ya hubiera armado una versión anterior.
+  data.politico_report_shares ??= [];
+  data.notifications ??= [];
+  data.ai_calls ??= [];
+  return data;
 }
 
 /** Vuelve el dataset a su estado inicial. */

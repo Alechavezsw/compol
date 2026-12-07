@@ -11,8 +11,9 @@ import {
 import { requireRole } from "@/lib/auth";
 import { isIncidenceScope, normalizeIncidenceDepartments } from "@/lib/incidence";
 import { pickOrgBrandColor } from "@/lib/org-visual";
+import { loadQuestions } from "@/lib/questions";
 import { safeInternalPath, slugify } from "@/lib/utils";
-import type { InvoiceStatus, OrgStatus, OrgType, UserRole } from "@/lib/types";
+import { SERVICE_LINE_LABEL, type InvoiceStatus, type OrgStatus, type OrgType, type ServiceLine, type UserRole } from "@/lib/types";
 
 export type ActionState = { error?: string | null; ok?: string | null };
 
@@ -325,7 +326,108 @@ export async function provisionPoliticoWorkspaceAction(
   revalidatePath(`/admin/politicos/${id}`);
   revalidatePath("/admin/organizaciones");
   revalidatePath("/admin/usuarios");
-  return { ok: "Espacio listo. Ya podés cargar encuestas, informes y el resto de servicios." };
+  return { ok: "Espacio listo. El siguiente paso es el proyecto." };
+}
+
+/** Proyecto del espacio del político. Se queda en la guía, sin ir a /cliente/proyectos. */
+export async function createPoliticoProjectAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { profile } = await requireRole(["super_admin"]);
+  const politicoId = String(formData.get("politico_id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim() || null;
+  const serviceLine = String(formData.get("service_line") ?? "opinion_publica") as ServiceLine;
+
+  if (!politicoId) return { error: "Falta el político." };
+  if (name.length < 3) return { error: "El nombre del proyecto es demasiado corto." };
+  if (!Object.prototype.hasOwnProperty.call(SERVICE_LINE_LABEL, serviceLine)) {
+    return { error: "Línea de servicio inválida." };
+  }
+
+  const supabase = await createClient();
+  const { data: politico } = await supabase
+    .from("profiles")
+    .select("id, role, organization_id")
+    .eq("id", politicoId)
+    .maybeSingle();
+  if (!politico || politico.role !== "politico") return { error: "No se encontró el político." };
+  if (!politico.organization_id) return { error: "Primero armá el espacio de trabajo." };
+
+  const { error } = await supabase.from("projects").insert({
+    organization_id: politico.organization_id,
+    name,
+    description,
+    service_line: serviceLine,
+    created_by: profile.id,
+  });
+  if (error) return { error: `No se pudo crear el proyecto: ${error.message}` };
+
+  revalidatePath("/cliente/proyectos");
+  revalidatePath("/cliente/encuestas/nueva");
+  revalidatePath(`/admin/politicos/${politicoId}`);
+  return { ok: `Proyecto «${name}» listo. El siguiente paso es la encuesta.` };
+}
+
+/** Publica la encuesta desde la guía, sin salir del perfil del político. */
+export async function publishPoliticoSurveyAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireRole(["super_admin"]);
+  const surveyId = String(formData.get("survey_id") ?? "");
+  const politicoId = String(formData.get("politico_id") ?? "");
+  if (!surveyId || !politicoId) return { error: "Falta la encuesta." };
+
+  const supabase = await createClient();
+  const [{ data: survey }, { data: politico }] = await Promise.all([
+    supabase
+      .from("surveys")
+      .select("id, title, status, organization_id, starts_at, ends_at, web_enabled")
+      .eq("id", surveyId)
+      .maybeSingle(),
+    supabase.from("profiles").select("organization_id, role").eq("id", politicoId).maybeSingle(),
+  ]);
+  if (!survey || !politico || politico.role !== "politico" || survey.organization_id !== politico.organization_id) {
+    return { error: "La encuesta no pertenece a este político." };
+  }
+  if (survey.status === "activa") return { ok: "Ya está publicada. Los encuestadores la tienen en el celular." };
+  if (survey.status !== "borrador" && survey.status !== "pausada") {
+    return { error: "Solo se publica una encuesta en borrador o pausada." };
+  }
+  if (survey.ends_at && new Date(survey.ends_at).getTime() < Date.now()) {
+    return { error: "La fecha de cierre ya pasó. Extendela en la ficha antes de publicar." };
+  }
+
+  const questions = await loadQuestions(supabase, surveyId);
+  if (!questions.length) return { error: "Agregá al menos una pregunta antes de publicar." };
+  if (questions.some((q) => (q.type === "opcion_unica" || q.type === "opcion_multiple") && q.options.length < 2)) {
+    return { error: "Hay preguntas de opción con menos de dos respuestas." };
+  }
+
+  if (!survey.web_enabled) {
+    const { count } = await supabase
+      .from("survey_assignments")
+      .select("id", { count: "exact", head: true })
+      .eq("survey_id", surveyId);
+    if (!count) return { error: "En campo hace falta al menos un encuestador con cuota." };
+  }
+
+  const { error } = await supabase
+    .from("surveys")
+    .update({
+      status: "activa",
+      ...(survey.starts_at ? {} : { starts_at: new Date().toISOString() }),
+    })
+    .eq("id", surveyId);
+  if (error) return { error: `No se pudo publicar: ${error.message}` };
+
+  revalidatePath(`/admin/politicos/${politicoId}`);
+  revalidatePath(`/cliente/encuestas/${surveyId}`);
+  revalidatePath("/cliente/encuestas");
+  revalidatePath("/campo");
+  return { ok: `«${survey.title}» está en campo. El político ya ve los resultados en vivo.` };
 }
 
 export async function resetPoliticoPasswordAction(
@@ -534,6 +636,7 @@ export async function assignSurveyorAction(_prev: ActionState, formData: FormDat
   revalidatePath("/admin/encuestadores");
   revalidatePath("/admin/encuestas");
   revalidatePath(`/cliente/encuestas/${surveyId}`);
+  revalidatePath("/admin/politicos", "layout");
   revalidatePath("/campo");
   return {
     ok:

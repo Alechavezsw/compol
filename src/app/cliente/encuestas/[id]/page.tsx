@@ -345,16 +345,16 @@ export default async function EncuestaDetallePage({
         </div>
       ) : null}
 
-      <div className="grid items-start gap-4 xl:grid-cols-5">
+      <div className="space-y-4">
         {questions.length === 0 && canManage && survey.status !== "cerrada" ? (
-          <Card className="overflow-hidden xl:col-span-3">
+          <Card className="overflow-hidden">
             <CardContent className="p-5 sm:p-6">
               <QuestionForm surveyId={id} sources={sources} nextPosition={1} wide />
             </CardContent>
           </Card>
         ) : null}
 
-        <Card className={questions.length === 0 ? "xl:col-span-2" : "xl:col-span-3"}>
+        <Card>
           <CardHeader>
             <div>
               <CardTitle>{questions.length === 0 ? "El cuestionario" : `Cuestionario · ${questions.length}`}</CardTitle>
@@ -371,7 +371,7 @@ export default async function EncuestaDetallePage({
                 <EmptyState
                   icon={<ClipboardList className="size-5" />}
                   title="Todavía no hay preguntas"
-                  description="Escribí la primera a la izquierda, o copiá un cuestionario que ya tengas."
+                  description="Escribí la primera arriba, o copiá un cuestionario que ya tengas."
                   className="py-10"
                 />
                 {canManage && survey.status === "borrador" && (otherSurveys ?? []).length ? (
@@ -536,15 +536,15 @@ export default async function EncuestaDetallePage({
           </CardContent>
         </Card>
 
-        <div className={questions.length === 0 ? "grid gap-4 xl:col-span-5 xl:grid-cols-2" : "space-y-4 xl:col-span-2"}>
-          {questions.length > 0 && canManage && survey.status !== "cerrada" ? (
-            <Card className="overflow-hidden">
-              <CardContent className="p-5 sm:p-6">
-                <QuestionForm surveyId={id} sources={sources} nextPosition={questions.length + 1} />
-              </CardContent>
-            </Card>
-          ) : null}
+        {questions.length > 0 && canManage && survey.status !== "cerrada" ? (
+          <Card className="overflow-hidden">
+            <CardContent className="p-5 sm:p-6">
+              <QuestionForm surveyId={id} sources={sources} nextPosition={questions.length + 1} wide />
+            </CardContent>
+          </Card>
+        ) : null}
 
+        <div className={cn("grid items-start gap-4", canManage && "lg:grid-cols-2")}>
           {canManage ? (
             <Card>
               <CardContent className="p-5 sm:p-6">

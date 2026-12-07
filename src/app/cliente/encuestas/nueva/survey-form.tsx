@@ -26,11 +26,14 @@ export function SurveyForm({
   projects,
   organizationId,
   returnTo,
+  requireProject = false,
 }: {
   surveys: { id: string; title: string; questions: number }[];
   projects: { id: string; name: string }[];
   organizationId?: string;
   returnTo?: string;
+  /** En la guía del político la encuesta siempre cuelga de un proyecto. */
+  requireProject?: boolean;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createSurveyAction, {});
   const [channel, setChannel] = useState<keyof typeof METHODS>("campo");
@@ -51,8 +54,8 @@ export function SurveyForm({
 
       {projects.length ? (
         <Field label="Proyecto" hint="Agrupa esta encuesta con otras olas de la misma línea de servicio.">
-          <Select name="project_id" defaultValue="">
-            <option value="">Sin proyecto</option>
+          <Select name="project_id" required={requireProject} defaultValue={requireProject ? projects[0]?.id ?? "" : ""}>
+            {requireProject ? null : <option value="">Sin proyecto</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

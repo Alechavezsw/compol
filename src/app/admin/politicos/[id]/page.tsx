@@ -1,44 +1,24 @@
-import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import {
-  ArrowLeft,
-  BarChart3,
-  ClipboardList,
-  Eye,
-  IdCard,
-  KeyRound,
-  LineChart,
-  Plus,
-  Radar,
-  Send,
-  Sparkles,
-  Target,
-  TrendingUp,
-  Vote,
-} from "lucide-react";
+import { ArrowLeft, Eye } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { withOrg } from "@/lib/admin-org";
 import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { isDemoMode } from "@/lib/demo/mode";
-import { Avatar, Progress, TableWrap, Td, Th } from "@/components/ui/misc";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatCard } from "@/components/stat-card";
-import { ButtonLink } from "@/components/ui/button";
-import { Badge, ReportStatusBadge, SurveyStatusBadge } from "@/components/ui/badge";
+import { Avatar } from "@/components/ui/misc";
+import { Badge } from "@/components/ui/badge";
 import { labelIncidence } from "@/lib/incidence";
-import { formatDate, formatNumber } from "@/lib/utils";
-import { REPORT_KIND_LABEL, type AiReport, type Profile, type Survey } from "@/lib/types";
-import { ReportForm } from "@/app/cliente/informes/report-form";
-import { ImportPanel } from "@/app/cliente/redes/panel";
-import { BcraSnapshotSection } from "@/components/economic/bcra-snapshot";
-import { AssignOrgForm } from "../assign-org-form";
-import { RadarReportForm } from "./radar-report-form";
-import { ResetPasswordForm } from "./reset-password-form";
-import { SendReportForm, type ReadyReportOption } from "./send-report-form";
-import { ProvisionWorkspaceForm } from "./provision-workspace-form";
+import { loadQuestions } from "@/lib/questions";
+import { isBranchable } from "@/lib/survey-logic";
+import type { AiReport, Profile, Project, Survey } from "@/lib/types";
+import {
+  ProductionSteps,
+  type GuideProject,
+  type GuideQuestion,
+  type GuideSurvey,
+} from "./production-steps";
+import type { ReadyReportOption } from "./send-report-form";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -53,9 +33,23 @@ const ECONOMIC_FOCUS =
   "Informe económico para lectura política: cruzar percepción económica de la encuesta con el " +
   "contexto BCRA (dólar, inflación, reservas). Separar dato oficial de lectura de opinión.";
 
-export default async function PoliticoPerfilPage({ params }: { params: Promise<{ id: string }> }) {
+const ESTIMATE_FOCUS =
+  "Estimación política a partir de la encuesta: intención de voto o preferencia si está, " +
+  "escenarios de piso/techo, indecisos, segmentos que mueven el resultado y qué no se puede afirmar " +
+  "con esta muestra. Separar dato medido de proyección.";
+
+const PUBLISHED: Survey["status"][] = ["activa", "pausada", "cerrada"];
+
+export default async function PoliticoPerfilPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ paso?: string; encuesta?: string; nueva?: string }>;
+}) {
   await requireRole(["super_admin"]);
   const { id } = await params;
+  const query = await searchParams;
   const supabase = await createClient();
 
   const { data: profileRow } = await supabase
@@ -68,15 +62,14 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
   const politico = profileRow as ProfileRow;
   const orgId = politico.organization_id;
   const orgName = politico.organizations?.name ?? null;
-  const returnTo = `/admin/politicos/${id}`;
 
-  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes] =
+  const [{ data: orgOptions }, surveysRes, sharesRes, postsCount, dirigentesCount, readyReportsRes, projectsRes, surveyorsRes] =
     await Promise.all([
       supabase.from("organizations").select("id, name").order("name"),
       orgId
         ? supabase
             .from("surveys")
-            .select("id, title, status, geography, target_responses, ends_at, updated_at")
+            .select("id, title, status, geography, target_responses, ends_at, updated_at, web_enabled, project_id")
             .eq("organization_id", orgId)
             .order("updated_at", { ascending: false })
         : Promise.resolve({ data: [] as Survey[] }),
@@ -108,12 +101,103 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
             .eq("status", "listo")
             .order("created_at", { ascending: false })
             .limit(80),
+      orgId
+        ? supabase
+            .from("projects")
+            .select("id, name, description, service_line")
+            .eq("organization_id", orgId)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] as Project[] }),
+      orgId
+        ? supabase
+            .from("profiles")
+            .select("id, full_name, is_active")
+            .eq("organization_id", orgId)
+            .eq("role", "surveyor")
+            .order("full_name")
+        : Promise.resolve({ data: [] as { id: string; full_name: string | null; is_active: boolean }[] }),
     ]);
 
-  const surveys = (surveysRes.data ?? []) as Pick<
+  const surveyRows = (surveysRes.data ?? []) as Pick<
     Survey,
-    "id" | "title" | "status" | "geography" | "target_responses" | "ends_at" | "updated_at"
+    "id" | "title" | "status" | "geography" | "target_responses" | "ends_at" | "updated_at" | "web_enabled" | "project_id"
   >[];
+
+  const requestedFocus = query.encuesta && surveyRows.some((s) => s.id === query.encuesta) ? query.encuesta : null;
+  const focusId = requestedFocus ?? surveyRows[0]?.id ?? null;
+
+  const [questionRows, focusQuestions, assignmentRes, responseRows] = await Promise.all([
+    orgId && surveyRows.length
+      ? supabase.from("questions").select("survey_id").in(
+          "survey_id",
+          surveyRows.map((s) => s.id),
+        )
+      : Promise.resolve({ data: [] as { survey_id: string }[] }),
+    focusId ? loadQuestions(supabase, focusId) : Promise.resolve([]),
+    focusId
+      ? supabase.from("survey_assignments").select("id, quota, zone, profiles(full_name)").eq("survey_id", focusId)
+      : Promise.resolve({ data: [] as { id: string; quota: number; zone: string | null; profiles: { full_name: string | null } | null }[] }),
+    orgId && surveyRows.length
+      ? supabase.from("responses").select("survey_id").eq("organization_id", orgId).eq("status", "completada")
+      : Promise.resolve({ data: [] as { survey_id: string }[] }),
+  ]);
+
+  const questionCount = new Map<string, number>();
+  for (const row of questionRows.data ?? []) {
+    questionCount.set(row.survey_id, (questionCount.get(row.survey_id) ?? 0) + 1);
+  }
+  const completedCount = new Map<string, number>();
+  for (const row of responseRows.data ?? []) {
+    completedCount.set(row.survey_id, (completedCount.get(row.survey_id) ?? 0) + 1);
+  }
+
+  const surveys: GuideSurvey[] = surveyRows.map((survey) => ({
+    ...survey,
+    questionCount: questionCount.get(survey.id) ?? 0,
+    completed: completedCount.get(survey.id) ?? 0,
+  }));
+  const focus = surveys.find((survey) => survey.id === focusId) ?? null;
+  const projects = (projectsRes.data ?? []) as GuideProject[];
+
+  const questions: GuideQuestion[] = focusQuestions.map((question) => ({
+    id: question.id,
+    position: question.position,
+    text: question.text,
+    type: question.type,
+  }));
+  const sources = focusQuestions.filter(isBranchable).map((question) => ({
+    id: question.id,
+    position: question.position,
+    text: question.text,
+    type: question.type,
+    options: question.options.map((option) => ({ id: option.id, label: option.label })),
+  }));
+
+  const assignments = ((assignmentRes.data ?? []) as {
+    id: string;
+    quota: number;
+    zone: string | null;
+    profiles: { full_name: string | null } | { full_name: string | null }[] | null;
+  }[]).map((row) => {
+    const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+    return {
+      id: row.id,
+      name: profile?.full_name || "Sin nombre",
+      quota: row.quota,
+      zone: row.zone,
+    };
+  });
+
+  const hasQuestions = (focus?.questionCount ?? 0) > 0;
+  const published = focus ? PUBLISHED.includes(focus.status) : false;
+  let suggested = 1;
+  if (orgId) suggested = 2;
+  if (orgId && projects.length) suggested = 3;
+  if (orgId && projects.length && hasQuestions) suggested = 4;
+  if (orgId && projects.length && published) suggested = 5;
+  const requested = Number(query.paso);
+  const open = requested >= 1 && requested <= suggested ? requested : suggested;
+
   type SharedRow = {
     report_id: string;
     sent_at: string;
@@ -146,30 +230,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
       org_name: r.organizations?.name ?? null,
     }));
 
-  const counts = new Map<string, number>();
-  if (orgId && surveys.length) {
-    const { data: responseRows } = await supabase
-      .from("responses")
-      .select("survey_id")
-      .eq("organization_id", orgId)
-      .eq("status", "completada");
-    for (const r of responseRows ?? []) {
-      counts.set(r.survey_id, (counts.get(r.survey_id) ?? 0) + 1);
-    }
-  }
-
-  const orgQs = orgId;
   const writer = isGeminiConfigured() ? "gemini" : isDemoMode() ? "local" : "missing";
-  const reportSurveys = surveys.map((s) => ({
-    id: s.id,
-    title: s.title,
-    completed: counts.get(s.id) ?? 0,
-  }));
-  const economicFocus = ECONOMIC_FOCUS;
-  const estimateFocus =
-    "Estimación política a partir de la encuesta: intención de voto o preferencia si está, " +
-    "escenarios de piso/techo, indecisos, segmentos que mueven el resultado y qué no se puede afirmar " +
-    "con esta muestra. Separar dato medido de proyección.";
 
   return (
     <div className="space-y-7">
@@ -181,9 +242,7 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
           <ArrowLeft className="size-4" />
           Volver a políticos
         </Link>
-        <Badge tone={politico.is_active ? "success" : "danger"}>
-          {politico.is_active ? "Activo" : "Bloqueado"}
-        </Badge>
+        <Badge tone={politico.is_active ? "success" : "danger"}>{politico.is_active ? "Activo" : "Bloqueado"}</Badge>
       </div>
 
       <section className="relative overflow-hidden rounded-[28px] border border-[var(--border)] bg-[color-mix(in_oklab,var(--primary-soft)_35%,var(--surface))] px-6 py-7 sm:px-8">
@@ -205,20 +264,13 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
                 {orgName ? (
                   <>
                     Espacio:{" "}
-                    <Link
-                      href={`/admin/organizaciones/${orgId}`}
-                      className="font-medium text-[var(--primary)] hover:underline"
-                    >
+                    <Link href={`/admin/organizaciones/${orgId}`} className="font-medium text-[var(--primary)] hover:underline">
                       {orgName}
                     </Link>
-                    {politico.organizations?.region ? (
-                      <span className="text-[var(--muted)]"> · {politico.organizations.region}</span>
-                    ) : null}
+                    {politico.organizations?.region ? <span className="text-[var(--muted)]"> · {politico.organizations.region}</span> : null}
                   </>
                 ) : (
-                  <span className="text-[var(--muted)]">
-                    Sin espacio todavía · crealo abajo para cargar encuestas y servicios
-                  </span>
+                  <span className="text-[var(--muted)]">Sin espacio todavía · el paso 1 lo crea</span>
                 )}
               </p>
               {labelIncidence(politico.incidence_scope, politico.incidence_departments) ? (
@@ -233,491 +285,40 @@ export default async function PoliticoPerfilPage({ params }: { params: Promise<{
           </div>
           <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">
             <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
-            <p>
-              Acá producís encuestas, informes, economía, estimaciones y radar. Él lo ve en solo
-              lectura, con notificación cuando le llega algo.
-            </p>
+            <p>Producís acá, de a un paso. Él lo ve en solo lectura y recibe aviso cuando le llega un informe.</p>
           </div>
         </div>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <CardTitle>{orgId ? "Organización" : "Activar espacio de trabajo"}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6 pt-4">
-            {!orgId ? (
-              <>
-                <ProvisionWorkspaceForm
-                  politicoId={politico.id}
-                  defaultName={`Gabinete · ${politico.full_name || "Político"}`}
-                />
-                <div className="border-t border-[var(--border)] pt-4">
-                  <p className="mb-3 text-xs text-[var(--muted)]">O vinculá una organización existente:</p>
-                  <AssignOrgForm
-                    politicoId={politico.id}
-                    organizations={(orgOptions ?? []) as { id: string; name: string }[]}
-                    currentOrgId={orgId}
-                  />
-                </div>
-              </>
-            ) : (
-              <AssignOrgForm
-                politicoId={politico.id}
-                organizations={(orgOptions ?? []) as { id: string; name: string }[]}
-                currentOrgId={orgId}
-              />
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-2">
-          <StatCard
-            label="Encuestas"
-            value={formatNumber(surveys.length)}
-            icon={<ClipboardList className="size-4" />}
-            hint={orgId ? "Operativos del espacio" : "Activá el espacio para cargar"}
-            href={orgQs ? withOrg("/cliente/encuestas", orgQs) : undefined}
-          />
-          <StatCard
-            label="Informes enviados"
-            value={formatNumber(sharedReports.length)}
-            icon={<Sparkles className="size-4" />}
-            hint="En su biblioteca de lectura"
-            href="/cliente/informes"
-            tone="accent"
-          />
-          <StatCard
-            label="Radar"
-            value={formatNumber(postsCount.count ?? 0)}
-            icon={<Radar className="size-4" />}
-            hint={orgId ? "Notas clasificadas" : "Activá el espacio para cargar"}
-            href={orgQs ? withOrg("/cliente/redes", orgQs) : undefined}
-            tone="warning"
-          />
-          <StatCard
-            label="Dirigentes"
-            value={formatNumber(dirigentesCount.count ?? 0)}
-            icon={<IdCard className="size-4" />}
-            hint={orgId ? "Banco de imagen" : "Activá el espacio para cargar"}
-            href={orgQs ? withOrg("/cliente/dirigentes", orgQs) : undefined}
-            tone="success"
-          />
-        </div>
-      </div>
-
-      <section aria-labelledby="acceso-rapido" className="space-y-4">
-        <div>
-          <h2 id="acceso-rapido" className="display text-2xl text-[var(--foreground)]">
-            Entrega y acceso
-          </h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Enviá un informe listo o regenerá la clave. El político recibe notificación al instante.
-          </p>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Send className="size-4 text-[var(--primary)]" />
-                <CardTitle>Enviar informe</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <SendReportForm politicoId={politico.id} reports={readyReports} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <KeyRound className="size-4 text-[var(--primary)]" />
-                <CardTitle>Acceso</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <ResetPasswordForm politicoId={politico.id} />
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-
-      {orgId ? (
-        <>
-          <section aria-labelledby="servicios" className="space-y-4">
-            <div>
-              <h2 id="servicios" className="display text-2xl text-[var(--foreground)]">
-                Servicios de {orgName}
-              </h2>
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                Encuestas, informes, estimaciones, economía, radar y dirigentes desde este panel.
-              </p>
-            </div>
-
-            <div className="grid gap-4 xl:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <ClipboardList className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Encuestas</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <p className="text-sm text-[var(--muted)]">
-                    Creá el operativo, armá el cuestionario y seguí el avance. Los resultados alimentan
-                    informes y estimaciones.
-                  </p>
-                  <ButtonLink
-                    href={`/cliente/encuestas/nueva?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
-                    className="w-full"
-                  >
-                    <Plus />
-                    Nueva encuesta
-                  </ButtonLink>
-                  <ButtonLink href={withOrg("/cliente/encuestas", orgQs)} variant="outline" className="w-full">
-                    <ClipboardList />
-                    Ver / editar existentes
-                  </ButtonLink>
-                  {surveys[0] ? (
-                    <ButtonLink
-                      href={`/cliente/encuestas/${surveys[0].id}/resultados`}
-                      variant="outline"
-                      className="w-full"
-                    >
-                      <BarChart3 />
-                      Resultados de la última
-                    </ButtonLink>
-                  ) : null}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Informe general</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-4">
-                  <ReportForm
-                    surveys={reportSurveys}
-                    writer={writer}
-                    organizationId={orgId}
-                    returnTo={returnTo}
-                    defaultPoliticoId={politico.id}
-                    compact
-                    submitLabel="Generar y enviar"
-                  />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <Target className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Estimación según encuesta</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <p className="text-sm text-[var(--muted)]">
-                    Proyección de escenarios (piso/techo, indecisos, segmentos) a partir de los casos
-                    relevados. Se manda a su perfil.
-                  </p>
-                  <ReportForm
-                    surveys={reportSurveys}
-                    writer={writer}
-                    organizationId={orgId}
-                    returnTo={returnTo}
-                    defaultPoliticoId={politico.id}
-                    defaultKind="comparativo"
-                    defaultAudience="Lectura política · escenarios"
-                    defaultFocus={estimateFocus}
-                    hideKind
-                    compact
-                    submitLabel="Generar estimación"
-                  />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Informe económico</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <p className="text-sm text-[var(--muted)]">
-                    Cruza la encuesta con el contexto BCRA (dólar, inflación, reservas) para una
-                    lectura económica política.
-                  </p>
-                  <ReportForm
-                    surveys={reportSurveys}
-                    writer={writer}
-                    organizationId={orgId}
-                    returnTo={returnTo}
-                    defaultPoliticoId={politico.id}
-                    defaultKind="ejecutivo"
-                    defaultAudience="Gabinete económico y político"
-                    defaultFocus={economicFocus}
-                    hideKind
-                    compact
-                    submitLabel="Generar informe económico"
-                  />
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="grid gap-4 xl:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <Radar className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Radar de conversación</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-6 pt-4">
-                  <ImportPanel organizationId={orgId} />
-                  <div className="border-t border-[var(--border)] pt-4">
-                    <RadarReportForm
-                      organizationId={orgId}
-                      returnTo={returnTo}
-                      politicoId={politico.id}
-                    />
-                  </div>
-                  <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" className="w-full">
-                    <Radar />
-                    Abrir radar completo
-                  </ButtonLink>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <IdCard className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Dirigentes</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <p className="text-sm text-[var(--muted)]">
-                    Banco de imagen y mediciones de dirigentes del espacio.
-                  </p>
-                  <ButtonLink
-                    href={`/cliente/dirigentes/nuevo?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
-                    className="w-full"
-                  >
-                    <Plus />
-                    Nuevo dirigente
-                  </ButtonLink>
-                  <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" className="w-full">
-                    <IdCard />
-                    Abrir banco
-                  </ButtonLink>
-                </CardContent>
-              </Card>
-
-              <Card className="xl:col-span-2">
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <Vote className="size-4 text-[var(--primary)]" />
-                    <CardTitle>Electoral San Juan</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <p className="text-sm text-[var(--muted)]">
-                    Resultados 2021–2025, zonas competitivas, municipales y proyecciones 2027 con las
-                    encuestas del espacio.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <ButtonLink href="/cliente/electoral" className="sm:min-w-[10rem]">
-                      <Vote />
-                      Resultados
-                    </ButtonLink>
-                    <ButtonLink href="/cliente/electoral/zonas" variant="outline">
-                      Zonas
-                    </ButtonLink>
-                    <ButtonLink href="/cliente/electoral/proyecciones" variant="outline">
-                      <Sparkles />
-                      Proyecciones
-                    </ButtonLink>
-                    <ButtonLink href="/cliente/electoral/municipales" variant="outline">
-                      Municipales
-                    </ButtonLink>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <ButtonLink href={withOrg("/cliente/informes", orgQs)} variant="outline" size="sm">
-                <Sparkles />
-                Biblioteca
-              </ButtonLink>
-              <ButtonLink href="/cliente/economia" variant="outline" size="sm">
-                <LineChart />
-                Economía BCRA
-              </ButtonLink>
-              <ButtonLink href="/cliente/electoral" variant="outline" size="sm">
-                <Vote />
-                Electoral
-              </ButtonLink>
-              <ButtonLink href={withOrg("/cliente/redes", orgQs)} variant="outline" size="sm">
-                <Radar />
-                Radar
-              </ButtonLink>
-              <ButtonLink href={withOrg("/cliente/dirigentes", orgQs)} variant="outline" size="sm">
-                <IdCard />
-                Dirigentes
-              </ButtonLink>
-            </div>
-          </section>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Encuestas y resultados</CardTitle>
-              <ButtonLink
-                href={`/cliente/encuestas/nueva?org=${orgId}&volver=${encodeURIComponent(returnTo)}`}
-                variant="outline"
-                size="sm"
-              >
-                <Plus />
-                Nueva
-              </ButtonLink>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {surveys.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[var(--muted)]">
-                  Todavía no hay encuestas. Creá la primera en «Servicios».
-                </p>
-              ) : (
-                <TableWrap>
-                  <table className="w-full border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)]">
-                        <Th>Encuesta</Th>
-                        <Th>Estado</Th>
-                        <Th className="w-44">Avance</Th>
-                        <Th className="text-right">Acceso</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {surveys.map((s) => {
-                        const done = counts.get(s.id) ?? 0;
-                        const pct = s.target_responses ? (done / s.target_responses) * 100 : 0;
-                        return (
-                          <tr
-                            key={s.id}
-                            className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-2)]"
-                          >
-                            <Td>
-                              <p className="font-medium text-[var(--foreground)]">{s.title}</p>
-                              <p className="mt-0.5 text-xs text-[var(--muted)]">
-                                {s.geography ?? "Sin ámbito"} · actualizada {formatDate(s.updated_at)}
-                              </p>
-                            </Td>
-                            <Td>
-                              <SurveyStatusBadge status={s.status} endsAt={s.ends_at} />
-                            </Td>
-                            <Td>
-                              <div className="space-y-1">
-                                <Progress value={pct} />
-                                <p className="text-[11px] text-[var(--muted)] tabular-nums">
-                                  {formatNumber(done)}
-                                  {s.target_responses ? ` / ${formatNumber(s.target_responses)}` : ""}
-                                </p>
-                              </div>
-                            </Td>
-                            <Td className="text-right">
-                              <div className="flex flex-wrap justify-end gap-2">
-                                <Link
-                                  href={`/cliente/encuestas/${s.id}`}
-                                  className="text-sm font-medium text-[var(--primary)] hover:underline"
-                                >
-                                  Ficha
-                                </Link>
-                                <Link
-                                  href={`/cliente/encuestas/${s.id}/resultados`}
-                                  className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline"
-                                >
-                                  <BarChart3 className="size-3.5" />
-                                  Resultados
-                                </Link>
-                              </div>
-                            </Td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </TableWrap>
-              )}
-            </CardContent>
-          </Card>
-        </>
-      ) : (
-        <Card>
-          <CardContent className="p-6 text-sm text-[var(--muted)]">
-            Creá o asigná un espacio arriba para habilitar encuestas, informes, estimaciones, radar y
-            dirigentes. Mientras tanto podés enviarle informes listos y regenerar la contraseña.
-          </CardContent>
-        </Card>
-      )}
-
-      <section aria-labelledby="economia-perfil" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 id="economia-perfil" className="display text-2xl text-[var(--foreground)]">
-            Contexto económico BCRA
-          </h2>
-          <ButtonLink href="/cliente/economia" variant="outline" size="sm">
-            Abrir panel completo
-          </ButtonLink>
-        </div>
-        <Suspense
-          fallback={
-            <div className="h-36 animate-pulse rounded-[22px] border border-[var(--border)] bg-[var(--surface-2)]" />
-          }
-        >
-          <BcraSnapshotSection compact />
-        </Suspense>
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Informes en este perfil</CardTitle>
-          <Link href="/cliente/informes" className="text-sm font-medium text-[var(--primary)] hover:underline">
-            Ver como los ve él
-          </Link>
-        </CardHeader>
-        <CardContent className="pt-4">
-          {sharedReports.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[var(--muted)]">
-              Todavía no le mandaron informes. Generá una estimación, un informe económico o enviá uno
-              listo.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {sharedReports.map((r) => (
-                <li key={r.id}>
-                  <Link
-                    href={`/cliente/informes/${r.id}`}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 transition-colors hover:border-[color-mix(in_oklab,var(--primary)_35%,var(--border))]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-[var(--foreground)]">{r.title}</p>
-                      <p className="mt-0.5 text-xs text-[var(--muted)]">
-                        {REPORT_KIND_LABEL[r.kind]} · enviado {formatDate(r.sent_at)}
-                        {r.audience ? ` · ${r.audience}` : ""}
-                      </p>
-                    </div>
-                    <ReportStatusBadge status={r.status} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <ProductionSteps
+        politicoId={politico.id}
+        politicoName={politico.full_name || "Político"}
+        orgId={orgId}
+        orgName={orgName}
+        region={politico.organizations?.region ?? null}
+        organizations={(orgOptions ?? []) as { id: string; name: string }[]}
+        projects={projects}
+        surveys={surveys}
+        focus={focus}
+        questions={questions}
+        sources={sources}
+        assignments={assignments}
+        surveyors={(surveyorsRes.data ?? []).map((row) => ({
+          id: row.id,
+          name: row.full_name || "Sin nombre",
+          is_active: row.is_active,
+        }))}
+        open={open}
+        suggested={suggested}
+        nueva={query.nueva === "1"}
+        readyReports={readyReports}
+        sharedReports={sharedReports}
+        writer={writer}
+        postsCount={postsCount.count ?? 0}
+        dirigentesCount={dirigentesCount.count ?? 0}
+        economicFocus={ECONOMIC_FOCUS}
+        estimateFocus={ESTIMATE_FOCUS}
+      />
     </div>
   );
 }

@@ -42,16 +42,20 @@ export function SurveyDetailsEditor({
     : METHODS;
 
   return (
-    <form action={formAction} className="space-y-4">
-      <input type="hidden" name="id" value={survey.id} />
+    <form action={formAction} className="grid gap-4 lg:grid-cols-2">
+      <input type="hidden" name="id" value={survey.id} className="hidden" />
 
-      <Field label="Título del relevamiento">
-        <Input name="title" required minLength={5} maxLength={160} defaultValue={survey.title} />
-      </Field>
+      <div className="lg:col-span-2">
+        <Field label="Título del relevamiento">
+          <Input name="title" required minLength={5} maxLength={160} defaultValue={survey.title} />
+        </Field>
+      </div>
 
-      <Field label="Objetivo" hint="Contexto para los informes de IA.">
-        <Textarea name="description" defaultValue={survey.description ?? ""} rows={3} />
-      </Field>
+      <div className="lg:col-span-2">
+        <Field label="Objetivo" hint="Contexto para los informes de IA.">
+          <Textarea name="description" defaultValue={survey.description ?? ""} rows={3} />
+        </Field>
+      </div>
 
       {projects.length ? (
         <Field label="Proyecto">
@@ -65,10 +69,8 @@ export function SurveyDetailsEditor({
           </Select>
         </Field>
       ) : (
-        <input type="hidden" name="project_id" value={survey.project_id ?? ""} />
+        <input type="hidden" name="project_id" value={survey.project_id ?? ""} className="hidden" />
       )}
-
-      <GeographyFields defaultDepartment={geo.department} defaultDistrict={geo.district} />
 
       <Field
         label="Meta de casos"
@@ -85,20 +87,36 @@ export function SurveyDetailsEditor({
         />
       </Field>
 
-      <Field label="Metodología">
-        <Select name="methodology" defaultValue={survey.methodology ?? METHODS[0]}>
-          {methodOptions.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <div className="lg:col-span-2">
+        <GeographyFields defaultDepartment={geo.department} defaultDistrict={geo.district} />
+      </div>
 
-      {state.error ? <FormMessage>{state.error}</FormMessage> : null}
-      {state.ok ? <FormMessage tone="success">{state.ok}</FormMessage> : null}
+      <div className="lg:col-span-2">
+        <Field label="Metodología">
+          <Select name="methodology" defaultValue={survey.methodology ?? METHODS[0]}>
+            {methodOptions.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
 
-      <SubmitButton pendingLabel="Guardando…">Guardar ficha</SubmitButton>
+      {state.error ? (
+        <div className="lg:col-span-2">
+          <FormMessage>{state.error}</FormMessage>
+        </div>
+      ) : null}
+      {state.ok ? (
+        <div className="lg:col-span-2">
+          <FormMessage tone="success">{state.ok}</FormMessage>
+        </div>
+      ) : null}
+
+      <div className="lg:col-span-2">
+        <SubmitButton pendingLabel="Guardando…">Guardar ficha</SubmitButton>
+      </div>
     </form>
   );
 }
