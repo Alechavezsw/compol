@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { requireClientViewer, requireOrganization } from "@/lib/auth";
 import { resolveClientOrganization } from "@/lib/admin-org";
 import { computeAnalytics, keyFindings, loadSurveyData, type AnalyticsFilters } from "@/lib/analytics";
@@ -208,16 +208,10 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
     if (!project) return { error: "El proyecto elegido no existe." };
   }
 
-  // El alta ya está autorizada (org_admin de esta org). Se escribe con
-  // service role para no chocar con RLS si la sesión no viaja al insert.
-  let writer = supabase;
-  try {
-    writer = createAdminClient();
-  } catch {
-    writer = supabase;
-  }
-
-  const { data, error } = await writer
+  // Alta con la sesión del usuario: RLS (is_org_manager) ya cubre org_admin y
+  // super_admin. No usamos service role acá: una clave vacía/incorrecta devolvía
+  // "Invalid API key" y tumbaba el alta.
+  const { data, error } = await supabase
     .from("surveys")
     .insert({
       organization_id: organization.id,
@@ -238,7 +232,16 @@ export async function createSurveyAction(_prev: ActionState, formData: FormData)
     .select("id")
     .single();
 
-  if (error || !data) return { error: `No se pudo crear la encuesta: ${error?.message}` };
+  if (error || !data) {
+    const msg = error?.message ?? "error desconocido";
+    if (/invalid api key/i.test(msg)) {
+      return {
+        error:
+          "No se pudo crear la encuesta: la clave de API de Supabase no es válida. Revisá NEXT_PUBLIC_SUPABASE_ANON_KEY en el entorno.",
+      };
+    }
+    return { error: `No se pudo crear la encuesta: ${msg}` };
+  }
 
   if (copyFrom) {
     const copied = await copyQuestionnaire(supabase, copyFrom, data.id);
