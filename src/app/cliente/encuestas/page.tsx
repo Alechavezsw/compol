@@ -8,61 +8,131 @@ import { SurveyStatusBadge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { requireClientViewer } from "@/lib/auth";
-import { Card, CardContent } from "@/components/ui/card";
 import { formatDate, formatNumber } from "@/lib/utils";
 import type { Survey } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Encuestas" };
 
+async function sharedSurveyIds(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  politicoId: string,
+): Promise<string[]> {
+  const { data: shares } = await supabase
+    .from("politico_report_shares")
+    .select("report_id")
+    .eq("politico_id", politicoId);
+  const reportIds = [...new Set((shares ?? []).map((s) => s.report_id))];
+  if (reportIds.length === 0) return [];
+
+  const { data: reports } = await supabase
+    .from("ai_reports")
+    .select("survey_id")
+    .in("id", reportIds)
+    .not("survey_id", "is", null);
+
+  return [...new Set((reports ?? []).map((r) => r.survey_id).filter((id): id is string => Boolean(id)))];
+}
+
 export default async function EncuestasPage() {
   const viewer = await requireClientViewer(["org_admin", "org_analyst", "politico"]);
-  if (!viewer.organization) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Encuestas"
-          description="Cuando te asignen una organización, acá vas a ver los operativos vinculados."
-        />
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-[var(--muted)]">
-            Todavía no tenés organización. Mientras tanto, abrí la biblioteca de informes y el panel de
-            economía.
-          </CardContent>
-        </Card>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink href="/cliente/informes" variant="outline">
-            Biblioteca
-          </ButtonLink>
-          <ButtonLink href="/cliente/economia" variant="outline">
-            Economía
-          </ButtonLink>
-        </div>
-      </div>
-    );
-  }
-  const { organization, profile } = viewer;
+  const { organization, profile, isCentralAdmin } = viewer;
   const supabase = await createClient();
+  const canManage = profile.role === "org_admin" || isCentralAdmin;
 
-  const [{ data: surveyRows }, { data: responseRows }, { data: questionRows }, { data: assignRows }, { data: projectRows }] =
-    await Promise.all([
+  let surveyRows: Survey[] | null = null;
+  let responseRows: { survey_id: string }[] = [];
+  let questionRows: { survey_id: string }[] | null = null;
+  let assignRows: { survey_id: string }[] | null = null;
+  let projectRows: { id: string; name: string }[] | null = null;
+
+  if (isCentralAdmin) {
+    // Admin central entra al panel cliente sin org propia: listado global vía RLS.
+    const [surveysRes, responses, questionsRes, assignsRes, projectsRes] = await Promise.all([
+      supabase
+        .from("surveys")
+        .select("id, title, description, status, target_responses, ends_at, geography, web_enabled, project_id, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(40),
+      fetchAll<{ survey_id: string }>((from, to) =>
+        supabase
+          .from("responses")
+          .select("survey_id")
+          .eq("status", "completada")
+          .order("id")
+          .range(from, to),
+      ),
+      supabase.from("questions").select("survey_id"),
+      supabase.from("survey_assignments").select("survey_id"),
+      supabase.from("projects").select("id, name"),
+    ]);
+    surveyRows = (surveysRes.data ?? []) as Survey[];
+    responseRows = responses;
+    questionRows = questionsRes.data;
+    assignRows = assignsRes.data;
+    projectRows = projectsRes.data;
+  } else if (organization) {
+    const [surveysRes, responses, questionsRes, assignsRes, projectsRes] = await Promise.all([
       supabase
         .from("surveys")
         .select("id, title, description, status, target_responses, ends_at, geography, web_enabled, project_id, updated_at")
         .eq("organization_id", organization.id)
         .order("updated_at", { ascending: false }),
-      fetchAll<{ survey_id: string; surveyor_id: string | null; submitted_at: string | null }>((from, to) =>
-        supabase.from("responses")
-        .select("survey_id")
-        .eq("organization_id", organization.id)
-        .eq("status", "completada")
-        .order("id").range(from, to),
-    ).then((data) => ({ data })),
+      fetchAll<{ survey_id: string }>((from, to) =>
+        supabase
+          .from("responses")
+          .select("survey_id")
+          .eq("organization_id", organization.id)
+          .eq("status", "completada")
+          .order("id")
+          .range(from, to),
+      ),
       supabase.from("questions").select("survey_id"),
       supabase.from("survey_assignments").select("survey_id"),
       supabase.from("projects").select("id, name").eq("organization_id", organization.id),
     ]);
+    surveyRows = (surveysRes.data ?? []) as Survey[];
+    responseRows = responses;
+    questionRows = questionsRes.data;
+    assignRows = assignsRes.data;
+    projectRows = projectsRes.data;
+  } else {
+    // Político sin organización: encuestas ligadas a informes compartidos.
+    const ids = await sharedSurveyIds(supabase, profile.id);
+    if (ids.length > 0) {
+      const [surveysRes, responses, questionsRes, assignsRes] = await Promise.all([
+        supabase
+          .from("surveys")
+          .select("id, title, description, status, target_responses, ends_at, geography, web_enabled, project_id, updated_at")
+          .in("id", ids)
+          .order("updated_at", { ascending: false }),
+        fetchAll<{ survey_id: string }>((from, to) =>
+          supabase
+            .from("responses")
+            .select("survey_id")
+            .in("survey_id", ids)
+            .eq("status", "completada")
+            .order("id")
+            .range(from, to),
+        ),
+        supabase.from("questions").select("survey_id").in("survey_id", ids),
+        supabase.from("survey_assignments").select("survey_id").in("survey_id", ids),
+      ]);
+      surveyRows = (surveysRes.data ?? []) as Survey[];
+      responseRows = responses;
+      questionRows = questionsRes.data;
+      assignRows = assignsRes.data;
 
-  const surveys = (surveyRows ?? []) as Survey[];
+      const projectIds = [...new Set(surveyRows.map((s) => s.project_id).filter((id): id is string => Boolean(id)))];
+      if (projectIds.length > 0) {
+        const { data } = await supabase.from("projects").select("id, name").in("id", projectIds);
+        projectRows = data;
+      }
+    } else {
+      surveyRows = [];
+    }
+  }
+
+  const surveys = surveyRows ?? [];
   const projectName = new Map((projectRows ?? []).map((p) => [p.id, p.name]));
 
   const tally = (rows: { survey_id: string }[] | null) => {
@@ -75,22 +145,36 @@ export default async function EncuestasPage() {
   const questions = tally(questionRows);
   const assignments = tally(assignRows);
 
-  const canManage = profile.role === "org_admin";
-
   return (
     <div className="space-y-7">
       <PageHeader
         title="Encuestas"
-        description="Cada relevamiento con su cuestionario, su equipo de campo y sus resultados."
+        description={
+          organization
+            ? "Cada relevamiento con su cuestionario, su equipo de campo y sus resultados."
+            : "Operativos vinculados a los informes que te compartieron."
+        }
         actions={canManage ? <ButtonLink href="/cliente/encuestas/nueva">Nueva encuesta</ButtonLink> : null}
       />
 
       {surveys.length === 0 ? (
         <EmptyState
           icon={<ClipboardList className="size-5" />}
-          title="Todavía no hay encuestas"
-          description="Creá el cuestionario, definí la meta muestral y asigná a tus encuestadores."
-          action={canManage ? <ButtonLink href="/cliente/encuestas/nueva">Crear encuesta</ButtonLink> : null}
+          title={organization ? "Todavía no hay encuestas" : "Todavía no hay encuestas compartidas"}
+          description={
+            organization
+              ? "Creá el cuestionario, definí la meta muestral y asigná a tus encuestadores."
+              : "Cuando te envíen un informe de un operativo, va a aparecer acá para ver resultados."
+          }
+          action={
+            canManage ? (
+              <ButtonLink href="/cliente/encuestas/nueva">Crear encuesta</ButtonLink>
+            ) : (
+              <ButtonLink href="/cliente/informes" variant="outline">
+                Ir a la biblioteca
+              </ButtonLink>
+            )
+          }
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">

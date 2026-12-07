@@ -73,7 +73,8 @@ export default async function EncuestaDetallePage({
   const supabase = await createClient();
 
   let surveyQuery = supabase.from("surveys").select("*").eq("id", id);
-  if (!isCentralAdmin && organization) {
+  // Político sin org (o con acceso por informe compartido): no forzar org propia.
+  if (!isCentralAdmin && organization && profile.role !== "politico") {
     surveyQuery = surveyQuery.eq("organization_id", organization.id);
   }
   const { data: surveyRow } = await surveyQuery.maybeSingle();
@@ -81,7 +82,7 @@ export default async function EncuestaDetallePage({
   if (!surveyRow) notFound();
   const survey = surveyRow as Survey;
 
-  const canManage = roleCanManage(profile.role);
+  const canManage = roleCanManage(profile.role) && Boolean(organization);
   const orgId = organization?.id ?? survey.organization_id;
 
   const [questions, { data: assignmentRows }, responses, { data: otherSurveys }, h] = await Promise.all([

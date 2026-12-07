@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { requireOrganization } from "@/lib/auth";
+import { requireClientViewer } from "@/lib/auth";
 import { applyFilters, loadSurveyData } from "@/lib/analytics";
 import { filtersFromParams } from "@/lib/filters";
 import { describeAnswer, resolvePath } from "@/lib/survey-logic";
@@ -18,11 +18,23 @@ import { slugify } from "@/lib/utils";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { organization } = await requireOrganization(["org_admin", "org_analyst", "politico"]);
+  const { organization, profile, isCentralAdmin } = await requireClientViewer([
+    "org_admin",
+    "org_analyst",
+    "politico",
+  ]);
   const supabase = await createClient();
 
   const data = await loadSurveyData(supabase, id);
-  if (!data || data.survey.organization_id !== organization.id) {
+  if (!data) {
+    return new Response("Encuesta no encontrada", { status: 404 });
+  }
+  if (
+    !isCentralAdmin &&
+    organization &&
+    profile.role !== "politico" &&
+    data.survey.organization_id !== organization.id
+  ) {
     return new Response("Encuesta no encontrada", { status: 404 });
   }
 
