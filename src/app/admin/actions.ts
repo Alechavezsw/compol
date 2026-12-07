@@ -532,6 +532,7 @@ export async function assignSurveyorAction(_prev: ActionState, formData: FormDat
   const gap = survey.target_responses - totalQuota;
 
   revalidatePath("/admin/encuestadores");
+  revalidatePath("/admin/encuestas");
   revalidatePath(`/cliente/encuestas/${surveyId}`);
   revalidatePath("/campo");
   return {

@@ -90,6 +90,31 @@ export function composeGeography(department: string, district: string) {
   return "San Juan, Argentina";
 }
 
+/** Invierte `composeGeography` para rellenar los selects al editar una ficha. */
+export function parseGeography(value: string | null | undefined): { department: string; district: string } {
+  if (!value?.trim() || value.trim() === "San Juan, Argentina") {
+    return { department: "", district: "" };
+  }
+  const trimmed = value.trim();
+  const provinceOnly = trimmed.match(/^(.+), San Juan$/);
+  if (provinceOnly) {
+    const name = provinceOnly[1];
+    if (SAN_JUAN_DEPARTMENTS.some((d) => d.name === name)) {
+      return { department: name, district: "" };
+    }
+  }
+  const comma = trimmed.lastIndexOf(",");
+  if (comma > 0) {
+    const department = trimmed.slice(comma + 1).trim();
+    const district = trimmed.slice(0, comma).trim();
+    if (SAN_JUAN_DEPARTMENTS.some((d) => d.name === department)) {
+      return { department, district };
+    }
+  }
+  const dept = SAN_JUAN_DEPARTMENTS.find((d) => trimmed.includes(d.name));
+  return { department: dept?.name ?? "", district: "" };
+}
+
 export function districtsOf(department: string) {
   return SAN_JUAN_DEPARTMENTS.find((d) => d.name === department)?.districts ?? [];
 }

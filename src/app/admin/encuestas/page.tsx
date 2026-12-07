@@ -1,9 +1,10 @@
 import { requireRole } from "@/lib/auth";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BarChart3, ClipboardList, Pencil } from "lucide-react";
+import { BarChart3, ClipboardList, Pencil, Plus, Users } from "lucide-react";
 import { EmptyState, PageHeader, Progress, TableWrap, Td, Th } from "@/components/ui/misc";
 import { Card, CardContent } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
 import { SurveyStatusBadge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -39,14 +40,26 @@ export default async function AdminEncuestasPage() {
     <div className="space-y-7">
       <PageHeader
         title="Encuestas"
-        description="Todos los operativos de la plataforma, ordenados por última actividad."
+        description="Todos los operativos. Entrá a Editar para la ficha, el cuestionario, el canal web y el equipo de campo."
+        actions={
+          <ButtonLink href="/cliente/encuestas/nueva">
+            <Plus />
+            Nueva encuesta
+          </ButtonLink>
+        }
       />
 
       {surveys.length === 0 ? (
         <EmptyState
           icon={<ClipboardList className="size-5" />}
           title="No hay encuestas cargadas"
-          description="Las encuestas las crea cada organización desde su propio panel."
+          description="Creá la primera desde acá o desde el panel de un organismo."
+          action={
+            <ButtonLink href="/cliente/encuestas/nueva">
+              <Plus />
+              Nueva encuesta
+            </ButtonLink>
+          }
         />
       ) : (
         <Card>
@@ -60,7 +73,7 @@ export default async function AdminEncuestasPage() {
                     <Th>Estado</Th>
                     <Th className="w-52">Avance</Th>
                     <Th>Cierre</Th>
-                    <Th className="text-right">Acceso</Th>
+                    <Th className="text-right">Acciones</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -112,14 +125,21 @@ export default async function AdminEncuestasPage() {
                           <div className="flex flex-wrap justify-end gap-2">
                             <Link
                               href={`/cliente/encuestas/${s.id}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-2)]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary-fg)] transition-colors hover:brightness-110"
                             >
                               <Pencil className="size-3.5" />
-                              Encuesta
+                              Editar
+                            </Link>
+                            <Link
+                              href={`/admin/encuestadores${s.organization_id ? `?org=${s.organization_id}` : ""}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-2)]"
+                            >
+                              <Users className="size-3.5" />
+                              Equipo
                             </Link>
                             <Link
                               href={`/cliente/encuestas/${s.id}/resultados`}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[color-mix(in_oklab,var(--primary-soft)_80%,var(--primary))]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-2)]"
                             >
                               <BarChart3 className="size-3.5" />
                               Resultados

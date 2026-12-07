@@ -339,6 +339,57 @@ export async function updateSurveyScheduleAction(formData: FormData) {
   flash(id, endsAt ? "fecha-actualizada" : "fecha-quitada");
 }
 
+/** Título, objetivo, ámbito, meta, metodología y proyecto. */
+export async function updateSurveyDetailsAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const id = String(formData.get("id") ?? "");
+  const { supabase, survey } = await requireManagedSurvey(id);
+  if (!survey) return { error: "No se encontró la encuesta." };
+
+  const title = String(formData.get("title") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim() || null;
+  const geography = String(formData.get("geography") ?? "").trim() || null;
+  const methodology = String(formData.get("methodology") ?? "").trim() || null;
+  const target = Number(formData.get("target_responses") ?? 0);
+  const projectId = String(formData.get("project_id") ?? "") || null;
+
+  if (title.length < 5) return { error: "El título es demasiado corto." };
+  if (title.length > 160) return { error: "El título es demasiado largo (máximo 160 caracteres)." };
+  if (!Number.isInteger(target) || target < 1 || target > 100000) {
+    return { error: "La meta de casos tiene que ser un número entero entre 1 y 100.000." };
+  }
+
+  if (projectId) {
+    const { data: project } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("organization_id", survey.organization_id)
+      .maybeSingle();
+    if (!project) return { error: "El proyecto no pertenece a la organización de la encuesta." };
+  }
+
+  const { error } = await supabase
+    .from("surveys")
+    .update({
+      title,
+      description,
+      geography,
+      methodology,
+      target_responses: target,
+      project_id: projectId,
+    })
+    .eq("id", id);
+  if (error) return { error: `No se pudo guardar: ${error.message}` };
+
+  revalidatePath(`/cliente/encuestas/${id}`);
+  revalidatePath("/cliente/encuestas");
+  revalidatePath("/admin/encuestas");
+  return { ok: "Ficha del operativo actualizada." };
+}
+
 export async function duplicateSurveyAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const { viewer, supabase, survey: source } = await requireManagedSurvey(id);
