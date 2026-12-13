@@ -233,7 +233,7 @@ export default function LandingPage() {
             src={IMG.ciudad}
             alt="San Juan capital y la precordillera al atardecer"
             priority
-            quality={100}
+           
             sizes="100vw"
             className="landing-ken object-cover object-[center_28%]"
           />
@@ -390,7 +390,7 @@ export default function LandingPage() {
                   <Photo
                     src={image}
                     alt={alt}
-                    quality={100}
+                   
                     sizes="(max-width: 640px) 86vw, 520px"
                     className="transition-transform duration-700 group-hover:scale-110"
                   />
@@ -417,7 +417,7 @@ export default function LandingPage() {
 
         <section className="relative overflow-hidden border-y border-white/8">
           <div className="absolute inset-0">
-            <Photo src={IMG.vinedos} alt="" quality={100} sizes="100vw" className="opacity-20 landing-ken" />
+            <Photo src={IMG.vinedos} alt="" sizes="100vw" className="opacity-20 landing-ken" />
             <div className="absolute inset-0 bg-[#07060f]/80" />
           </div>
           <div className="relative mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
@@ -431,7 +431,7 @@ export default function LandingPage() {
                   style={{ animationDelay: `${i * 90}ms` }}
                 >
                   <div className="relative h-56 overflow-hidden">
-                    <Photo src={s.image} alt={s.alt} quality={100} sizes="(max-width: 768px) 100vw, 33vw" className="transition-transform duration-700 group-hover:scale-110" />
+                    <Photo src={s.image} alt={s.alt} sizes="(max-width: 768px) 100vw, 33vw" className="transition-transform duration-700 group-hover:scale-110" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
                     <span className="absolute bottom-3 left-3 display rounded-full bg-white px-3 py-1 text-lg text-[#14111f]">
                       {s.word}
@@ -452,7 +452,7 @@ export default function LandingPage() {
 
         <section className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-20 sm:px-6 lg:grid-cols-5">
           <div className="group relative overflow-hidden rounded-[28px] lg:col-span-3 min-h-[420px]">
-            <Photo src={IMG.vinedos} alt="Viñedos sanjuaninos con la precordillera de fondo" quality={100} sizes="(max-width: 1024px) 100vw, 60vw" className="transition-transform duration-700 group-hover:scale-110" />
+            <Photo src={IMG.vinedos} alt="Viñedos sanjuaninos con la precordillera de fondo" sizes="(max-width: 1024px) 100vw, 60vw" className="transition-transform duration-700 group-hover:scale-110" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
             <div className="absolute inset-0 flex flex-col justify-end p-8">
               <span className="flex size-11 items-center justify-center rounded-2xl bg-white/12 text-[#f2e6c4] backdrop-blur-sm">
@@ -476,7 +476,7 @@ export default function LandingPage() {
 
           <div className="overflow-hidden rounded-[28px] border border-white/10 bg-white/[0.04] lg:col-span-2">
             <div className="relative h-40 overflow-hidden">
-              <Photo src={IMG.plaza} alt="Plaza 25 de Mayo, San Juan" quality={100} sizes="40vw" className="transition-transform duration-700 hover:scale-110" />
+              <Photo src={IMG.plaza} alt="Plaza 25 de Mayo, San Juan" sizes="40vw" className="transition-transform duration-700 hover:scale-110" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
               <span className="absolute bottom-3 left-3 display rounded-full bg-white px-3 py-1 text-lg text-[#14111f]">
                 Cada quien ve lo suyo
@@ -535,7 +535,7 @@ export default function LandingPage() {
         <section className="px-4 pb-16 sm:px-6 sm:pb-20">
           <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[36px]">
             <div className="relative min-h-[480px]">
-              <Photo src={IMG.catedral} alt="Catedral de San Juan" quality={100} sizes="(max-width: 1152px) 100vw, 1152px" className="landing-ken" />
+              <Photo src={IMG.catedral} alt="Catedral de San Juan" sizes="(max-width: 1152px) 100vw, 1152px" className="landing-ken" />
               <div className="absolute inset-0 bg-black/62" />
               <div className="relative flex min-h-[480px] flex-col items-center justify-center px-6 py-16 text-center">
                 <p className="text-[11px] font-semibold tracking-[0.24em] text-[#f2e6c4] uppercase">

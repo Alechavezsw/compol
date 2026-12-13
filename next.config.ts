@@ -30,7 +30,7 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
   },
   images: {
-    qualities: [75, 100],
+    qualities: [75],
     remotePatterns: [
       {
         protocol: "https",

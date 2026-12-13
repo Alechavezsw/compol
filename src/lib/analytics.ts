@@ -9,7 +9,8 @@ import type {
   SurveyAssignment,
   SurveyResponse,
 } from "@/lib/types";
-import { fetchAll } from "@/lib/supabase/fetch-all";
+import { cache } from "react";
+import { fetchAll, mapLimit } from "@/lib/supabase/fetch-all";
 import {
   answerTokens,
   describeCondition,
@@ -64,8 +65,15 @@ function toValue(a: Answer): AnswerValue {
   };
 }
 
-/** Trae todo lo que hace falta para analizar una encuesta, paginando. */
-export async function loadSurveyData(supabase: Client, surveyId: string): Promise<SurveyData | null> {
+/**
+ * Trae todo lo que hace falta para analizar una encuesta, paginando.
+ * Con `cache`, si la misma petición la pide dos veces (página y metadatos,
+ * resumen y proyección) se lee una sola vez.
+ */
+export const loadSurveyData = cache(async function loadSurveyData(
+  supabase: Client,
+  surveyId: string,
+): Promise<SurveyData | null> {
   const { data: survey } = await supabase.from("surveys").select("*").eq("id", surveyId).maybeSingle();
   if (!survey) return null;
 
@@ -106,16 +114,21 @@ export async function loadSurveyData(supabase: Client, surveyId: string): Promis
             .range(from, to),
         )
       : Promise.resolve([] as QuestionOption[]),
-    questionIds.length
-      ? fetchAll<Answer>((from, to) =>
+    // Una consulta por pregunta, varias a la vez: cada una recorre el índice
+    // (question_id, id) en orden, en lugar de ordenar todas las respuestas de la
+    // encuesta en cada página.
+    mapLimit(questionIds, 6, (questionId) =>
+      fetchAll<Answer>(
+        (from, to) =>
           supabase
             .from("answers")
             .select("*")
-            .in("question_id", questionIds)
+            .eq("question_id", questionId)
             .order("id")
             .range(from, to),
-        )
-      : Promise.resolve([] as Answer[]),
+        { parallel: 2 },
+      ),
+    ).then((perQuestion) => perQuestion.flat()),
     surveyorIds.length
       ? supabase.from("profiles").select("id, full_name").in("id", surveyorIds)
       : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
@@ -147,7 +160,7 @@ export async function loadSurveyData(supabase: Client, surveyId: string): Promis
     assignments,
     names: new Map(((profiles.data ?? []) as { id: string; full_name: string }[]).map((p) => [p.id, p.full_name])),
   };
-}
+});
 
 // ===========================================================================
 // Filtros

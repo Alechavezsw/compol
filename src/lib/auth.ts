@@ -55,10 +55,19 @@ export const getSessionProfile = cache(async function getSessionProfile(): Promi
   if (!isSupabaseConfigured()) return null;
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  // Misma verificación que el proxy: firma del token local, sin otro viaje a Auth.
+  // La identidad igual la vuelve a comprobar Postgres (RLS) en cada consulta.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims;
+  if (!claims?.sub) return null;
+  const user = {
+    id: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : undefined,
+    aud: "authenticated",
+    app_metadata: claims.app_metadata ?? {},
+    user_metadata: claims.user_metadata ?? {},
+    created_at: "",
+  } as User;
 
   const { data } = await supabase
     .from("profiles")
