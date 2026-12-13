@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { ArrowLeft, Eye } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { isDemoMode } from "@/lib/demo/mode";
 import { Avatar } from "@/components/ui/misc";
@@ -138,7 +139,16 @@ export default async function PoliticoPerfilPage({
       ? supabase.from("survey_assignments").select("id, quota, zone, profiles(full_name)").eq("survey_id", focusId)
       : Promise.resolve({ data: [] as { id: string; quota: number; zone: string | null; profiles: { full_name: string | null } | null }[] }),
     orgId && surveyRows.length
-      ? supabase.from("responses").select("survey_id").eq("organization_id", orgId).eq("status", "completada")
+      ? // Paginado: con más de 1000 casos en la organización el conteo por encuesta se cortaba.
+        fetchAll<{ survey_id: string }>((from, to) =>
+          supabase
+            .from("responses")
+            .select("id, survey_id")
+            .eq("organization_id", orgId)
+            .eq("status", "completada")
+            .order("id")
+            .range(from, to),
+        ).then((data) => ({ data }))
       : Promise.resolve({ data: [] as { survey_id: string }[] }),
   ]);
 

@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { Check, Copy, ExternalLink, Globe, MonitorSmartphone, RefreshCw, Save } from "lucide-react";
 import { regenerateTokenAction, updateWebChannelAction, type ActionState } from "../../actions";
-import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, FormMessage, Input, Textarea } from "@/components/ui/field";
 import { SubmitButton } from "@/components/submit-button";
 import type { WebSettings, WidgetMode } from "@/lib/types";
 import { cn } from "@/lib/utils";

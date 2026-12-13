@@ -218,6 +218,10 @@ export default async function ClienteDashboard({
         </div>
       </section>
 
+      <Suspense fallback={<div className="h-24 animate-pulse rounded-[22px] bg-[var(--surface-2)]" />}>
+        <AttentionSection role={profile.role} />
+      </Suspense>
+
       <Suspense key={selected ?? "principal"} fallback={<DashboardFallback />}>
         <Territory selected={selected} />
       </Suspense>
@@ -347,8 +351,6 @@ async function DashboardBody({ role }: { role: UserRole }) {
     countBySurvey,
     days,
     paceBySurvey,
-    expressBySurvey,
-    staleBySurvey,
     reports,
     social,
     control,
@@ -359,77 +361,6 @@ async function DashboardBody({ role }: { role: UserRole }) {
   const todayCount = days.at(-1)?.value ?? 0;
   const last14 = days.reduce((s, d) => s + d.value, 0);
   const socialLabel = social.total ? moodLabel(social.mood) : null;
-
-  const attention: Attention[] = [];
-  for (const s of active) {
-    const href = `/cliente/encuestas/${s.id}/resultados`;
-    const pace = paceBySurvey.get(s.id);
-    if (pace?.status === "atrasada" && pace.requiredPerDay) {
-      attention.push({
-        tone: "danger",
-        icon: <CalendarClock className="size-4" />,
-        title: `«${s.title}» viene atrasada`,
-        detail: `Hacen falta ${Math.ceil(pace.requiredPerDay)} casos por día; el ritmo actual es ${pace.perDayLast7.toFixed(1).replace(".", ",")}.`,
-        href,
-      });
-    } else if (pace?.status === "sin_ritmo") {
-      attention.push({
-        tone: "warning",
-        icon: <CalendarClock className="size-4" />,
-        title: `«${s.title}» sin cargas en 7 días`,
-        detail: "El operativo está en campo pero no entra ningún caso.",
-        href,
-      });
-    }
-    const express = expressBySurvey.get(s.id) ?? 0;
-    if (express) {
-      attention.push({
-        tone: "warning",
-        icon: <Timer className="size-4" />,
-        title: `${express} entrevistas exprés en «${s.title}»`,
-        detail: "Duraron menos del 40% de la mediana. Conviene auditarlas antes del cierre.",
-        href: `${href}#equipo`,
-      });
-    }
-    const stale = staleBySurvey.get(s.id) ?? [];
-    if (stale.length) {
-      attention.push({
-        tone: "primary",
-        icon: <AlertTriangle className="size-4" />,
-        title: `${stale.map((x) => x.name).join(", ")} sin cargar hace ${Math.min(...stale.map((x) => x.daysSinceLast ?? 0))}+ días`,
-        detail: "El equipo de campo lo gestiona la administración central: avisale para reasignar o reforzar.",
-        href: `${href}#equipo`,
-      });
-    }
-  }
-  if (control.quality.bursts.length) {
-    const burst = control.quality.bursts[0];
-    attention.push({
-      tone: "warning",
-      icon: <Timer className="size-4" />,
-      title: `Racha rara en ${burst.zone}`,
-      detail: `${burst.count} casos en menos de media hora. Conviene revisar si fueron reales.`,
-      href: "/cliente/encuestas",
-    });
-  }
-  if (control.quality.offQuota) {
-    attention.push({
-      tone: "primary",
-      icon: <MapPin className="size-4" />,
-      title: `${control.quality.offQuota} casos fuera de cuota`,
-      detail: "Se cargaron en un departamento que no estaba en la asignación.",
-      href: "/cliente/encuestas",
-    });
-  }
-  for (const al of social.alerts.slice(0, 2)) {
-    attention.push({
-      tone: "danger",
-      icon: <Radar className="size-4" />,
-      title: al.title,
-      detail: al.detail,
-      href: `/cliente/redes?dias=7${al.topic ? `&tema=${encodeURIComponent(al.topic)}` : ""}`,
-    });
-  }
 
   return (
     <div className="space-y-6">
@@ -506,7 +437,7 @@ async function DashboardBody({ role }: { role: UserRole }) {
           hint={`${surveys.length} en total · ${surveys.filter((s) => s.web_enabled).length} con canal web`}
         />
         <StatCard
-          label="Casos completados"
+          label="Casos completados · todas las encuestas"
           value={formatNumber(completedCount)}
           icon={<ClipboardList className="size-4" />}
           hint={`${formatNumber(todayCount)} hoy · ${formatNumber(last14)} en 14 días`}
@@ -530,63 +461,17 @@ async function DashboardBody({ role }: { role: UserRole }) {
         </Link>
       </div>
 
-      <div className="grid items-start gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-3">
-          <CardHeader>
-            <div>
-              <CardTitle>Ritmo de recolección</CardTitle>
-              <p className="mt-1 text-sm text-[var(--muted)]">Casos cerrados por día en los últimos 14 días, campo y web</p>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <FieldTrend data={days} />
-          </CardContent>
-        </Card>
-
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <div>
-              <CardTitle>Requiere atención</CardTitle>
-              <p className="mt-1 text-sm text-[var(--muted)]">Se calcula con los datos de hoy.</p>
-            </div>
-            {attention.length ? <Badge tone="danger">{attention.length}</Badge> : null}
-          </CardHeader>
-          <CardContent className="space-y-2 pt-4">
-            {attention.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-2xl bg-[var(--success-soft)] p-4 text-sm text-[var(--success)]">
-                <CheckCircle2 className="size-5 shrink-0" />
-                Todo en orden: operativos en ritmo y sin alertas en redes.
-              </div>
-            ) : (
-              attention.slice(0, 6).map((item, i) => (
-                <Link
-                  key={i}
-                  href={item.href}
-                  className="group flex items-start gap-3 rounded-2xl border border-[var(--border)] p-3 transition-colors hover:bg-[var(--surface-2)]"
-                >
-                  <span
-                    className={cn(
-                      "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl",
-                      item.tone === "danger"
-                        ? "bg-[var(--danger-soft)] text-[var(--danger)]"
-                        : item.tone === "warning"
-                          ? "bg-[var(--warning-soft)] text-[var(--warning)]"
-                          : "bg-[var(--primary-soft)] text-[var(--primary)]",
-                    )}
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium leading-snug text-[var(--foreground)]">{item.title}</span>
-                    <span className="mt-0.5 block text-xs leading-snug text-[var(--muted)]">{item.detail}</span>
-                  </span>
-                  <ArrowRight className="mt-1 size-4 shrink-0 text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100" />
-                </Link>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Ritmo de recolección</CardTitle>
+            <p className="mt-1 text-sm text-[var(--muted)]">Casos cerrados por día en los últimos 14 días, campo y web</p>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-2">
+          <FieldTrend data={days} />
+        </CardContent>
+      </Card>
 
       <div className="grid items-start gap-4 xl:grid-cols-5">
         <Card className="xl:col-span-3">
@@ -674,5 +559,142 @@ async function DashboardBody({ role }: { role: UserRole }) {
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Lo que necesita una decisión hoy: atrasos, calidad del campo y alertas en redes. */
+function buildAttention(d: Awaited<ReturnType<typeof dashboard>>, readOnly: boolean): Attention[] {
+  const { active, paceBySurvey, expressBySurvey, staleBySurvey, social, control } = d;
+  const attention: Attention[] = [];
+  // Quien solo lee no opera el campo: le mostramos únicamente lo que pasa en redes.
+  if (!readOnly) {
+  for (const s of active) {
+    const href = `/cliente/encuestas/${s.id}/resultados`;
+    const pace = paceBySurvey.get(s.id);
+    if (pace?.status === "atrasada" && pace.requiredPerDay) {
+      attention.push({
+        tone: "danger",
+        icon: <CalendarClock className="size-4" />,
+        title: `«${s.title}» viene atrasada`,
+        detail: `Hacen falta ${Math.ceil(pace.requiredPerDay)} casos por día; el ritmo actual es ${pace.perDayLast7.toFixed(1).replace(".", ",")}.`,
+        href,
+      });
+    } else if (pace?.status === "sin_ritmo") {
+      attention.push({
+        tone: "warning",
+        icon: <CalendarClock className="size-4" />,
+        title: `«${s.title}» sin cargas en 7 días`,
+        detail: "El operativo está en campo pero no entra ningún caso.",
+        href,
+      });
+    }
+    const express = expressBySurvey.get(s.id) ?? 0;
+    if (express) {
+      attention.push({
+        tone: "warning",
+        icon: <Timer className="size-4" />,
+        title: `${express} entrevistas exprés en «${s.title}»`,
+        detail: "Duraron menos del 40% de la mediana. Conviene auditarlas antes del cierre.",
+        href: `${href}#equipo`,
+      });
+    }
+    const stale = staleBySurvey.get(s.id) ?? [];
+    if (stale.length) {
+      attention.push({
+        tone: "primary",
+        icon: <AlertTriangle className="size-4" />,
+        title: `${stale.map((x) => x.name).join(", ")} sin cargar hace ${Math.min(...stale.map((x) => x.daysSinceLast ?? 0))}+ días`,
+        detail: "El equipo de campo lo gestiona la administración central: avisale para reasignar o reforzar.",
+        href: `${href}#equipo`,
+      });
+    }
+  }
+  if (control.quality.bursts.length) {
+    const burst = control.quality.bursts[0];
+    attention.push({
+      tone: "warning",
+      icon: <Timer className="size-4" />,
+      title: `Racha rara en ${burst.zone}`,
+      detail: `${burst.count} casos en menos de media hora. Conviene revisar si fueron reales.`,
+      href: "/cliente/encuestas",
+    });
+  }
+  if (control.quality.offQuota) {
+    attention.push({
+      tone: "primary",
+      icon: <MapPin className="size-4" />,
+      title: `${control.quality.offQuota} casos fuera de cuota`,
+      detail: "Se cargaron en un departamento que no estaba en la asignación.",
+      href: "/cliente/encuestas",
+    });
+  }
+  }
+  for (const al of social.alerts.slice(0, 2)) {
+    attention.push({
+      tone: "danger",
+      icon: <Radar className="size-4" />,
+      title: al.title,
+      detail: al.detail,
+      href: `/cliente/redes?dias=7${al.topic ? `&tema=${encodeURIComponent(al.topic)}` : ""}`,
+    });
+  }
+
+  return attention;
+}
+
+async function AttentionSection({ role }: { role: UserRole }) {
+  const attention = buildAttention(await dashboard(), isClientReadOnly(role));
+  if (attention.length === 0) {
+    return (
+      <div className="flex items-center gap-3 rounded-[22px] border border-[color-mix(in_oklab,var(--success)_25%,var(--border))] bg-[var(--success-soft)] px-5 py-4 text-sm font-medium text-[var(--success)]">
+        <CheckCircle2 className="size-5 shrink-0" />
+        Todo en orden: operativos en ritmo y sin alertas en redes.
+      </div>
+    );
+  }
+  return (
+    <section aria-labelledby="atencion" className="space-y-3">
+      <div className="flex items-center gap-2">
+        <h2 id="atencion" className="text-sm font-semibold tracking-wide text-[var(--foreground)] uppercase">
+          Requiere atención
+        </h2>
+        <Badge tone="danger">{attention.length}</Badge>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {attention.slice(0, 6).map((item, i) => (
+          <Link
+            key={i}
+            href={item.href}
+            className={cn(
+              "group relative flex items-start gap-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pl-5 shadow-[var(--shadow-card)] transition-all hover:-translate-y-0.5 hover:shadow-md",
+              "before:absolute before:inset-y-0 before:left-0 before:w-1",
+              item.tone === "danger"
+                ? "before:bg-[var(--danger)]"
+                : item.tone === "warning"
+                  ? "before:bg-[var(--warning)]"
+                  : "before:bg-[var(--primary)]",
+            )}
+          >
+            <span
+              className={cn(
+                "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl",
+                item.tone === "danger"
+                  ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                  : item.tone === "warning"
+                    ? "bg-[var(--warning-soft)] text-[var(--warning)]"
+                    : "bg-[var(--primary-soft)] text-[var(--primary)]",
+              )}
+            >
+              {item.icon}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium leading-snug text-[var(--foreground)]">{item.title}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-[var(--muted)]">{item.detail}</span>
+            </span>
+            <ArrowRight className="mt-1 size-4 shrink-0 text-[var(--muted)] transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

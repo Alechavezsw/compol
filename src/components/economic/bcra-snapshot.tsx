@@ -128,6 +128,8 @@ export function BcraSnapshotView({
 export async function BcraSnapshotSection({ compact = false }: { compact?: boolean }) {
   const data = await loadBcraSnapshot();
   if (!data) {
+    // En el resumen el BCRA es contexto: si no responde, no ocupa lugar con un error.
+    if (compact) return null;
     return (
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--muted)]">
         No se pudo cargar el BCRA en este momento. Reintentá en unos minutos.

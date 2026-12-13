@@ -354,13 +354,13 @@ export default async function AdminDashboard() {
                 Todavía no hay encuestas cargadas.
               </p>
             ) : (
-              <TableWrap>
+              <TableWrap minWidth={420}>
                 <table className="w-full border-collapse">
                   <thead>
                     <tr className="border-b border-[var(--border)]">
                       <Th>Encuesta</Th>
                       <Th>Estado</Th>
-                      <Th className="text-right">Meta</Th>
+                      <Th className="text-right">Meta (casos)</Th>
                     </tr>
                   </thead>
                   <tbody>

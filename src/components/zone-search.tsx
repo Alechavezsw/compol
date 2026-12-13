@@ -24,9 +24,12 @@ export function ZoneSearch({
   const matches = useMemo(() => searchZones(value, recents), [value, recents]);
   const showList = open && value.trim().length >= 3 && matches.length > 0;
 
-  useEffect(() => {
+  // Al cambiar lo escrito, la selección vuelve al primer resultado (ajuste en render, sin efecto).
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
     setActive(0);
-  }, [value]);
+  }
 
   useEffect(() => {
     if (!open) return;
