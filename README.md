@@ -171,7 +171,7 @@ cp .env.example .env.local
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | idem |
-| `SUPABASE_SERVICE_ROLE_KEY` | idem (solo servidor). Necesaria para altas de usuarios y para el canal web. |
+| `SUPABASE_SERVICE_ROLE_KEY` | idem (solo servidor): la clave secreta (`sb_secret_…`) o la `service_role` clásica. Necesaria para altas de usuarios y para el canal web. |
 | `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 | `GEMINI_MODEL` | `gemini-2.5-pro` para informes |
 | `GEMINI_FALLBACK_MODEL` | `gemini-2.5-flash`: respaldo y consultas rápidas |

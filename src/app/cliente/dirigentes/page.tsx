@@ -5,7 +5,7 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { createClient } from "@/lib/supabase/server";
-import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
+import { isClientReadOnly, requireClientViewer } from "@/lib/auth";
 import { listOrganizationsForPicker, resolveClientOrganization } from "@/lib/admin-org";
 import { AdminOrgPicker } from "@/components/admin-org-picker";
 import { formatPercent } from "@/lib/utils";

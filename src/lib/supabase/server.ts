@@ -6,6 +6,7 @@ import type { Database } from "@/lib/types";
 import { isDemoMode } from "@/lib/demo/mode";
 import { createDemoAdminClient, createDemoClient } from "@/lib/demo/client";
 import { getDemoProfile } from "@/lib/demo/session";
+import { usableServiceRoleKey } from "@/lib/supabase/service-key";
 
 /**
  * Cliente para Server Components, Route Handlers y Server Actions.
@@ -42,22 +43,6 @@ export const createClient = cache(async function createClient() {
     },
   );
 });
-
-/** Evita armar un cliente con clave vacía o que no sea `service_role` (Invalid API key). */
-function usableServiceRoleKey(raw: string | undefined): string | null {
-  const key = raw?.trim() ?? "";
-  if (!key) return null;
-  const parts = key.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as {
-      role?: string;
-    };
-    return payload.role === "service_role" ? key : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Cliente con service role: ignora RLS. Solo para operaciones de la

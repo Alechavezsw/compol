@@ -63,6 +63,15 @@ type Movement = {
   detail: string;
 };
 
+/** Cuántas respuestas entraron en los últimos N días, para cada N pedido. */
+function countRecent(rows: { submitted_at: string | null }[], windows: number[]): number[] {
+  const now = Date.now();
+  const day = 86_400_000;
+  return windows.map(
+    (n) => rows.filter((r) => r.submitted_at && now - new Date(r.submitted_at).getTime() <= n * day).length,
+  );
+}
+
 export default async function OrganizacionPerfilPage({ params }: { params: Promise<{ id: string }> }) {
   await requireRole(["super_admin"]);
   const { id } = await params;
@@ -118,10 +127,7 @@ export default async function OrganizacionPerfilPage({ params }: { params: Promi
   const targetTotal = surveys.reduce((s, x) => s + (x.target_responses || 0), 0);
   const activeUsers = users.filter((u) => u.is_active).length;
 
-  const now = Date.now();
-  const day = 86_400_000;
-  const last7 = completed.filter((r) => r.submitted_at && now - new Date(r.submitted_at).getTime() <= 7 * day).length;
-  const last30 = completed.filter((r) => r.submitted_at && now - new Date(r.submitted_at).getTime() <= 30 * day).length;
+  const [last7, last30] = countRecent(completed, [7, 30]);
 
   const durations = completed.map((r) => r.duration_seconds).filter((n): n is number => typeof n === "number" && n > 0);
   const avgDuration =

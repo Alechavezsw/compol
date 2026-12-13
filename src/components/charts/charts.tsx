@@ -83,7 +83,7 @@ export function Columns({ data, height = 240 }: { data: Datum[]; height?: number
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: -14 }}>
         <XAxis dataKey="name" {...axis} interval={0} />
-        <YAxis {...axis} />
+        <YAxis {...axis} allowDecimals={false} />
         <Tooltip cursor={{ fill: "var(--surface-2)" }} content={<TooltipBox />} />
         <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={44} fill="var(--chart-1)" />
       </BarChart>

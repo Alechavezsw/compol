@@ -45,7 +45,7 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <p className="display mt-4 text-[32px] leading-none text-[var(--foreground)] tabular-nums">
+      <p className="mt-4 text-[32px] leading-none font-semibold tracking-tight text-[var(--foreground)] tabular-nums">
         {value}
       </p>
       {hint ? <div className="mt-2.5 text-xs text-[var(--muted)]">{hint}</div> : null}

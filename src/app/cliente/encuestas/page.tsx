@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BarChart3, ClipboardList, Copy, FolderKanban, MapPin, Users } from "lucide-react";
+import { BarChart3, ClipboardList, Copy, FolderKanban, MapPin, PencilLine, Users } from "lucide-react";
 import { duplicateSurveyAction } from "../actions";
 import { EmptyState, PageHeader, Progress } from "@/components/ui/misc";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { SurveyStatusBadge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -239,27 +239,34 @@ export default async function EncuestasPage() {
                   <span className="text-xs text-[var(--muted)]">
                     Cierre: {formatDate(s.ends_at)}
                   </span>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {canManage ? (
                       <form action={duplicateSurveyAction}>
                         <input type="hidden" name="id" value={s.id} />
-                        <button
-                          type="submit"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-2)]"
-                          title="Crea un borrador con el mismo cuestionario"
-                        >
-                          <Copy className="size-3.5" />
+                        <Button type="submit" size="sm" variant="ghost" title="Crea un borrador con el mismo cuestionario">
+                          <Copy />
                           Clonar
-                        </button>
+                        </Button>
                       </form>
                     ) : null}
-                    <ButtonLink href={`/cliente/encuestas/${s.id}`} size="sm" variant="outline">
-                      {canManage ? "Editar" : "Ver"}
-                    </ButtonLink>
-                    <ButtonLink href={`/cliente/encuestas/${s.id}/resultados`} size="sm">
-                      <BarChart3 />
-                      Resultados
-                    </ButtonLink>
+                    {/* La acción principal sigue el momento de la encuesta: sin casos se arma el
+                        cuestionario; con casos, lo que importa son los resultados. */}
+                    {completed === 0 && canManage ? (
+                      <ButtonLink href={`/cliente/encuestas/${s.id}`} size="sm">
+                        <PencilLine />
+                        {(questions.get(s.id) ?? 0) === 0 ? "Armar cuestionario" : "Editar"}
+                      </ButtonLink>
+                    ) : (
+                      <>
+                        <ButtonLink href={`/cliente/encuestas/${s.id}`} size="sm" variant="outline">
+                          {canManage ? "Editar" : "Ver"}
+                        </ButtonLink>
+                        <ButtonLink href={`/cliente/encuestas/${s.id}/resultados`} size="sm">
+                          <BarChart3 />
+                          Resultados
+                        </ButtonLink>
+                      </>
+                    )}
                   </div>
                 </div>
               </article>

@@ -143,7 +143,6 @@ export function QuestionForm({
   useEffect(() => {
     if (state.ok && state.ok !== lastOk.current) {
       lastOk.current = state.ok;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reinicio del formulario tras una acción exitosa
       setText("");
       setOptions(EVALUATION);
       setSection("");

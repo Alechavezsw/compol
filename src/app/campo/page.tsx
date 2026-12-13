@@ -4,6 +4,7 @@ import { EmptyState, PageHeader, Progress } from "@/components/ui/misc";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, SurveyStatusBadge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { requireRole } from "@/lib/auth";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
 import { addDays, dayBoundsIso, dayKey, todayKey } from "@/lib/stats";
@@ -30,7 +31,16 @@ export default async function CampoPage() {
       .eq("status", "completada")
       .gte("submitted_at", todayStart)
       .lt("submitted_at", todayEnd),
-    supabase.from("responses").select("survey_id, zone").eq("surveyor_id", profile.id).eq("status", "completada"),
+    // Paginado: PostgREST corta en 1000 filas y el avance quedaría subestimado.
+    fetchAll<{ survey_id: string; zone: string | null }>((from, to) =>
+      supabase
+        .from("responses")
+        .select("id, survey_id, zone")
+        .eq("surveyor_id", profile.id)
+        .eq("status", "completada")
+        .order("id")
+        .range(from, to),
+    ).then((data) => ({ data })),
     supabase.from("survey_zone_quotas").select("*"),
   ]);
 

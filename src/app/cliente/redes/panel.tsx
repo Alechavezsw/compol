@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FileSpreadsheet, Heart, Loader2, Plus, Radio, Rss, Sparkles, Type, Upload } from "lucide-react";
@@ -16,6 +16,7 @@ import {
 import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/field";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/components/use-hydrated";
 import { NETWORK_LABEL, type SocialNetwork, type SocialPost } from "@/lib/types";
 import { cleanHeadline } from "@/lib/social/headline";
 import { RadarIgnition } from "./radar-visual";
@@ -240,11 +241,7 @@ export function RadarActionBar({
   politicos?: { id: string; full_name: string }[];
 }) {
   const [state, action, pending] = useActionState(analyzeRadarAction, {});
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useHydrated();
 
   return (
     <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">

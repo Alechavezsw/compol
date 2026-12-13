@@ -178,7 +178,7 @@ export type GeneratedReport = {
   model: string;
 };
 
-function toMarkdown(raw: RawReport, organizationName: string, model: string) {
+function toMarkdown(raw: RawReport, organizationName: string) {
   const parts: string[] = [];
   parts.push(`# ${raw.titulo}`);
   parts.push(
@@ -291,7 +291,7 @@ export async function generateSurveyReport(params: {
 
   return {
     title: raw.titulo.slice(0, 140) || `Informe de ${analytics.survey.title}`,
-    markdown: toMarkdown(raw, organizationName, model),
+    markdown: toMarkdown(raw, organizationName),
     highlights: raw.hallazgos.map((h) => ({ titulo: h.titulo, detalle: h.detalle, metrica: h.metrica || null })),
     model,
   };
@@ -361,7 +361,7 @@ export async function generateRadarReport(params: {
 
   return {
     title: parsed.data.titulo.slice(0, 140) || `Radar de ${params.organizationName}`,
-    markdown: toMarkdown(parsed.data, params.organizationName, model),
+    markdown: toMarkdown(parsed.data, params.organizationName),
     highlights: parsed.data.hallazgos.map((h) => ({
       titulo: h.titulo,
       detalle: h.detalle,

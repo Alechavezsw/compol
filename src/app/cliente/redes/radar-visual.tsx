@@ -7,6 +7,7 @@ import { Loader2, Radio } from "lucide-react";
 import { listenNowAction, saveRadarAction, scanRadarAction, type RadarCandidate, type SocialActionState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { FormMessage } from "@/components/ui/field";
+import { useHydrated } from "@/components/use-hydrated";
 import { cn, formatDateTime, formatNumber, formatPercent } from "@/lib/utils";
 
 const SCAN_LINES = [
@@ -33,27 +34,27 @@ export function RadarIgnition({
   const [saving, saveStart] = useTransition();
   const [line, setLine] = useState(0);
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const [hits, setHits] = useState(0);
   const [candidates, setCandidates] = useState<RadarCandidate[]>([]);
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  // Cada escaneo arranca la animación de cero (ajuste en render, sin efecto).
+  const [prevPending, setPrevPending] = useState(pending);
+  if (prevPending !== pending) {
+    setPrevPending(pending);
+    setLine(0);
+    setHits(0);
+  }
 
   useEffect(() => {
-    if (!pending) {
-      setLine(0);
-      return;
-    }
+    if (!pending) return;
     const id = window.setInterval(() => setLine((n) => (n + 1) % SCAN_LINES.length), 1400);
     return () => window.clearInterval(id);
   }, [pending]);
 
   useEffect(() => {
     if (!pending) return;
-    setHits(0);
     const id = window.setInterval(() => setHits((n) => Math.min(n + 1 + Math.floor(Math.random() * 2), 24)), 320);
     return () => window.clearInterval(id);
   }, [pending]);
@@ -342,11 +343,14 @@ export function RadarHero({
   const favor = total ? (split.positivo / total) * 100 : 0;
   const contra = total ? (split.negativo / total) * 100 : 0;
 
+  const [prevPending, setPrevPending] = useState(pending);
+  if (prevPending !== pending) {
+    setPrevPending(pending);
+    setLine(0);
+  }
+
   useEffect(() => {
-    if (!pending) {
-      setLine(0);
-      return;
-    }
+    if (!pending) return;
     const id = window.setInterval(() => setLine((n) => (n + 1) % SCAN_LINES.length), 1300);
     return () => window.clearInterval(id);
   }, [pending]);

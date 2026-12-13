@@ -46,6 +46,7 @@ export function ReportDocument({
       style={{ background: PAPER.bg, color: PAPER.ink }}
     >
       <header className="relative isolate h-[320px] overflow-hidden sm:h-[360px]">
+        {/* eslint-disable-next-line @next/next/no-img-element -- hoja para imprimir/PDF: la foto tiene que estar cargada sin lazy-load ni optimizador */}
         <img
           src={REPORT_PHOTOS.cover}
           alt=""
@@ -103,6 +104,7 @@ export function ReportDocument({
       ) : null}
 
       <figure className="relative mx-6 overflow-hidden rounded-2xl sm:mx-9">
+        {/* eslint-disable-next-line @next/next/no-img-element -- hoja para imprimir: sin lazy-load */}
         <img src={REPORT_PHOTOS.mid} alt="" className="h-36 w-full object-cover sm:h-44" />
         <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/45 to-transparent px-4 py-3 text-[11px] tracking-wide text-white/80">
           San Juan
@@ -124,6 +126,7 @@ export function ReportDocument({
       ) : null}
 
       <figure className="relative mt-4 overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element -- hoja para imprimir: sin lazy-load */}
         <img src={REPORT_PHOTOS.close} alt="" className="h-40 w-full object-cover sm:h-48" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#1a1410]/70 to-transparent" />
         <figcaption className="absolute inset-x-0 bottom-0 p-6 text-[11px] tracking-wide text-white/75 sm:p-8">

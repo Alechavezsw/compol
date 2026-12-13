@@ -69,6 +69,7 @@ export function SurveyRunner({
     questions,
     storageKey: `consulta:borrador:${surveyId}:${surveyorId}`,
   });
+  const { pendingDraft } = interview;
   const [zone, setZone] = useState(defaultZone ?? "");
   const [saved, setSaved] = useState(done);
   const [today, setToday] = useState(doneToday);
@@ -82,11 +83,11 @@ export function SurveyRunner({
   // El borrador vive en localStorage: solo se puede leer después de montar.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lectura única de almacenamiento del navegador
-    setDraft(interview.pendingDraft());
+    setDraft(pendingDraft());
     const all = readQueue(surveyorId);
     setQueued(pendingOf(all).length);
     setRejectedCount(rejectedOf(all).length);
-  }, [interview.pendingDraft, surveyorId]);
+  }, [pendingDraft, surveyorId]);
 
   const flushing = useRef(false);
   const flushRef = useRef<(() => Promise<void>) | null>(null);

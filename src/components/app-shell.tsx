@@ -121,9 +121,12 @@ export function AppShell({
     for (const item of nav) router.prefetch(item.href);
   }, [nav, router]);
 
-  useEffect(() => {
+  // Al llegar a la nueva ruta se limpia la navegación pendiente (ajuste en render, sin efecto).
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
     setPendingHref(null);
-  }, [pathname]);
+  }
 
   useEffect(() => {
     if (!pendingHref) return;
