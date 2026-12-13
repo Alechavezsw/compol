@@ -63,3 +63,20 @@ describe("CSV", () => {
     assert.equal(neutralizeFormula(null), "");
   });
 });
+
+describe("clave de servidor de Supabase", async () => {
+  const { usableServiceRoleKey } = await import("../src/lib/supabase/service-key");
+  const jwt = (role: string) =>
+    ["e30", Buffer.from(JSON.stringify({ role })).toString("base64url"), "firma"].join(".");
+
+  it("acepta la clave secreta nueva y la service_role JWT", () => {
+    assert.equal(usableServiceRoleKey(" sb_secret_abc123 "), "sb_secret_abc123");
+    assert.equal(usableServiceRoleKey(jwt("service_role")), jwt("service_role"));
+  });
+
+  it("rechaza claves públicas, vacías o mal formadas", () => {
+    for (const raw of [undefined, "", "sb_secret_", "sb_publishable_abc", jwt("anon"), "no.es.jwt"]) {
+      assert.equal(usableServiceRoleKey(raw), null, String(raw));
+    }
+  });
+});

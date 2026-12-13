@@ -37,6 +37,58 @@ import { formatDayKey, todayKey } from "@/lib/stats";
 import { cn, formatDate, formatNumber, formatPercent } from "@/lib/utils";
 import type { UserRole } from "@/lib/types";
 
+type DashboardView = "territorio" | "operativo";
+
+/**
+ * El resumen tiene dos lecturas: qué piensa la gente (territorio) y cómo va el
+ * trabajo de campo (operativo). Van en pestañas para no apilar todo en una página.
+ */
+function DashboardTabs({ view, selected, readOnly }: { view: DashboardView; selected?: string; readOnly: boolean }) {
+  const tabs: { id: DashboardView; label: string; hint: string; icon: React.ReactNode }[] = [
+    { id: "territorio", label: "Territorio", hint: "Qué opina la gente", icon: <MapPin className="size-4" /> },
+    {
+      id: "operativo",
+      label: readOnly ? "Panorama" : "Operativo",
+      hint: readOnly ? "Encuestas e informes" : "Campo, ritmo y equipo",
+      icon: <Activity className="size-4" />,
+    },
+  ];
+  return (
+    <nav
+      aria-label="Vistas del resumen"
+      className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)] sm:inline-grid sm:w-auto"
+    >
+      {tabs.map((tab) => {
+        const params = new URLSearchParams();
+        if (selected) params.set("encuesta", selected);
+        if (tab.id !== "territorio") params.set("vista", tab.id);
+        const query = params.toString();
+        const on = tab.id === view;
+        return (
+          <Link
+            key={tab.id}
+            href={query ? `/cliente?${query}` : "/cliente"}
+            scroll={false}
+            aria-current={on ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-3 rounded-xl px-4 py-2.5 transition-colors",
+              on
+                ? "bg-[var(--primary)] text-[var(--primary-fg)] shadow-sm"
+                : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--foreground)]",
+            )}
+          >
+            {tab.icon}
+            <span className="min-w-0 text-left">
+              <span className="block text-sm font-semibold leading-tight">{tab.label}</span>
+              <span className={cn("block truncate text-[11px] leading-tight", on ? "opacity-80" : "")}>{tab.hint}</span>
+            </span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 type Attention = { tone: "danger" | "warning" | "primary"; icon: React.ReactNode; title: string; detail: string; href: string };
 
 const dashboard = cache(async function dashboard() {
@@ -48,14 +100,15 @@ const dashboard = cache(async function dashboard() {
 export default async function ClienteDashboard({
   searchParams,
 }: {
-  searchParams: Promise<{ encuesta?: string | string[] }>;
+  searchParams: Promise<{ encuesta?: string | string[]; vista?: string | string[] }>;
 }) {
   const viewer = await requireClientViewer(["org_admin", "org_analyst", "politico"]);
   const { profile, organization } = viewer;
   const firstName = profile.full_name.split(" ")[0] || "equipo";
   const readOnly = isClientReadOnly(profile.role);
-  const { encuesta } = await searchParams;
+  const { encuesta, vista } = await searchParams;
   const selected = Array.isArray(encuesta) ? encuesta[0] : encuesta;
+  const view: DashboardView = (Array.isArray(vista) ? vista[0] : vista) === "operativo" ? "operativo" : "territorio";
 
   if (!organization) {
     const [notifications, shares] = await Promise.all([
@@ -222,31 +275,34 @@ export default async function ClienteDashboard({
         <AttentionSection role={profile.role} />
       </Suspense>
 
-      <Suspense key={selected ?? "principal"} fallback={<DashboardFallback />}>
-        <Territory selected={selected} />
-      </Suspense>
+      <DashboardTabs view={view} selected={selected} readOnly={readOnly} />
 
-      <section aria-labelledby="economia-bcra" className="space-y-4 pt-2">
-        <h2 id="economia-bcra" className="sr-only">
-          Economía BCRA
-        </h2>
-        <Suspense
-          fallback={
-            <div className="h-40 animate-pulse rounded-[22px] border border-[var(--border)] bg-[var(--surface-2)]" />
-          }
-        >
-          <BcraSnapshotSection compact />
-        </Suspense>
-      </section>
+      {view === "territorio" ? (
+        <>
+          <Suspense key={selected ?? "principal"} fallback={<DashboardFallback />}>
+            <Territory selected={selected} />
+          </Suspense>
 
-      <section aria-labelledby="operativo" className="space-y-4 pt-4">
-        <h2 id="operativo" className="display text-3xl text-[var(--foreground)]">
-          {readOnly ? "Panorama" : "El operativo hoy"}
-        </h2>
-        <Suspense fallback={<DashboardFallback />}>
-          <DashboardBody role={profile.role} />
-        </Suspense>
-      </section>
+          <section aria-labelledby="economia-bcra" className="space-y-4 pt-2">
+            <h2 id="economia-bcra" className="sr-only">
+              Economía BCRA
+            </h2>
+            <Suspense
+              fallback={
+                <div className="h-40 animate-pulse rounded-[22px] border border-[var(--border)] bg-[var(--surface-2)]" />
+              }
+            >
+              <BcraSnapshotSection compact />
+            </Suspense>
+          </section>
+        </>
+      ) : (
+        <section aria-label={readOnly ? "Panorama" : "Operativo"}>
+          <Suspense fallback={<DashboardFallback />}>
+            <DashboardBody role={profile.role} />
+          </Suspense>
+        </section>
+      )}
     </div>
   );
 }
@@ -369,7 +425,7 @@ async function DashboardBody({ role }: { role: UserRole }) {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.16em] text-[var(--primary)] uppercase">Hoy en campo</p>
-            <h2 className="display mt-1 text-2xl text-[var(--foreground)]">{formatNumber(control.today)} casos</h2>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[var(--foreground)] tabular-nums">{formatNumber(control.today)} casos</h2>
           </div>
           <p className="text-xs text-[var(--muted)]">
             {control.quality.express

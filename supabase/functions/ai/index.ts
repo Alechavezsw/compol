@@ -270,7 +270,7 @@ async function classifyWithGemini(texts: string[], topics: string[]) {
   }));
 }
 
-function toMarkdown(raw: Json, organizationName: string, model: string) {
+function toMarkdown(raw: Json, organizationName: string) {
   const hallazgos = (raw.hallazgos as Json[] | undefined) ?? [];
   const secciones = (raw.secciones as Json[] | undefined) ?? [];
   const recomendaciones = (raw.recomendaciones as string[] | undefined) ?? [];
@@ -481,7 +481,7 @@ Deno.serve(async (req) => {
       const hallazgos = (raw.hallazgos as Json[] | undefined) ?? [];
       const result = {
         title,
-        markdown: toMarkdown(raw, organizationName, model),
+        markdown: toMarkdown(raw, organizationName),
         highlights: hallazgos.map((h) => ({
           titulo: String(h.titulo ?? ""),
           detalle: String(h.detalle ?? ""),
