@@ -177,7 +177,8 @@ export function WebChannelCard({
             <span className="relative h-6 w-11 shrink-0 rounded-full bg-[var(--border)] transition-colors peer-checked:bg-[var(--accent)] after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
           </label>
 
-          <div className={cn("space-y-4", !on && "pointer-events-none opacity-50")}>
+          {/* Apagado, la configuración no aporta nada: se oculta (los campos se siguen enviando). */}
+          <div className={cn("space-y-4", !on && "hidden")}>
             <Field label="Formato del widget">
               <div className="grid gap-2">
                 {MODES.map((m) => (

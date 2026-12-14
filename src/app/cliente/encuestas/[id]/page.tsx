@@ -16,6 +16,7 @@ import {
   GitBranch,
   Globe,
   Hash,
+  Send,
   ShieldCheck,
   Sparkles,
   StopCircle,
@@ -39,6 +40,7 @@ import { SurveyAssignPanel } from "./survey-assign-panel";
 import {
   clearLogicAction,
   copyQuestionnaireAction,
+  requestFieldTeamAction,
   deleteQuestionAction,
   duplicateSurveyAction,
   moveQuestionAction,
@@ -51,7 +53,7 @@ import { loadQuestions } from "@/lib/questions";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { describeCondition, isBranchable, isExclusiveOption, maxChoices } from "@/lib/survey-logic";
 import { dayKey } from "@/lib/stats";
-import { NOTICES, STATUS_FLOW, isExpired, transitionLabel } from "@/lib/survey-status";
+import { NEEDS_OPTIONS, NOTICES, STATUS_FLOW, isExpired, transitionLabel } from "@/lib/survey-status";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
 import { QUESTION_TYPE_LABEL, type QuestionType, type Survey, type SurveyStatus } from "@/lib/types";
 
@@ -144,20 +146,50 @@ export default async function EncuestaDetallePage({
     const parent = q.logic?.show_if ? byId.get(q.logic.show_if.question_id) : null;
     return q.logic?.show_if && (!parent || parent.position >= q.position);
   });
+  const missingOptions = questions.some((q) => NEEDS_OPTIONS.includes(q.type) && q.options.length < 2);
+  const hasChannel = survey.web_enabled || assignments.length > 0;
+  const channelDetail = [
+    survey.web_enabled ? "canal web" : null,
+    assignments.length ? plural(assignments.length, "encuestador", "encuestadores") : null,
+  ]
+    .filter(Boolean)
+    .join(" y ");
+  // Lo mismo que exige el servidor al salir a campo (updateSurveyStatusAction): acá se ve antes de intentarlo.
   const checklist = [
     { ok: questions.length > 0, label: "Cuestionario con al menos una pregunta", detail: plural(questions.length, "pregunta", "preguntas") },
-    { ok: !brokenLogic, label: "Saltos consistentes", detail: brokenLogic ? "Hay condiciones rotas" : "Sin problemas" },
     {
-      ok: survey.web_enabled || totalQuota >= survey.target_responses,
-      label: survey.web_enabled ? "Canal web habilitado" : "Cuotas que cubren la meta",
-      detail: survey.web_enabled
-        ? "Recibe respuestas sin encuestador"
-        : `${formatNumber(totalQuota)} de ${formatNumber(survey.target_responses)} · lo asigna la administración central`,
-      soft: true,
+      ok: !brokenLogic && !missingOptions,
+      label: "Preguntas completas y saltos consistentes",
+      detail: brokenLogic ? "Hay condiciones rotas" : missingOptions ? "Hay preguntas de opción con menos de dos opciones" : "Sin problemas",
     },
-    { ok: Boolean(survey.ends_at), label: "Fecha de cierre", detail: survey.ends_at ? formatDate(survey.ends_at) : "Sin definir", soft: true },
+    {
+      ok: hasChannel,
+      label: "Alguien puede responderla",
+      detail: hasChannel ? `Por ${channelDetail}` : "Habilitá el canal web o pedí equipo de campo",
+    },
+    ...(assignments.length
+      ? [
+          {
+            ok: totalQuota >= survey.target_responses,
+            label: "Cuotas que cubren la meta",
+            detail: `${formatNumber(totalQuota)} de ${formatNumber(survey.target_responses)}${survey.web_enabled ? " · el resto puede llegar por web" : ""}`,
+            soft: true,
+          },
+        ]
+      : []),
+    { ok: Boolean(survey.ends_at), label: "Fecha de cierre", detail: survey.ends_at ? formatDate(survey.ends_at) : "Sin definir: queda abierta hasta cerrarla", soft: true },
   ];
-  const blocking = checklist.filter((c) => !c.ok && !c.soft).length;
+  const blocking = checklist.filter((c) => !c.ok && !("soft" in c && c.soft)).length;
+
+  // Pasos para armarla, en el orden en que se hace. El primero sin hacer es el "actual".
+  const rawSteps = [
+    { href: "#ficha", label: "Ficha", ok: true, detail: `Meta ${formatNumber(survey.target_responses)} · ${survey.geography ?? "sin ámbito"}` },
+    { href: "#cuestionario", label: "Cuestionario", ok: questions.length > 0 && !brokenLogic && !missingOptions, detail: questions.length ? plural(questions.length, "pregunta", "preguntas") : "Cargá las preguntas" },
+    { href: "#canal", label: "Cómo se responde", ok: hasChannel, detail: hasChannel ? `Por ${channelDetail}` : "Canal web o equipo de campo" },
+    { href: "#estado", label: "Salir a campo", ok: survey.status !== "borrador", detail: survey.status === "borrador" ? (blocking ? "Falta completar lo anterior" : "Listo para salir") : "Ya salió" },
+  ];
+  const firstPending = rawSteps.findIndex((st) => !st.ok);
+  const steps = rawSteps.map((st, i) => ({ ...st, state: st.ok ? "done" : i === firstPending ? "current" : "todo" }));
 
   return (
     <div className="space-y-6">
@@ -177,10 +209,12 @@ export default async function EncuestaDetallePage({
         description={survey.description ?? undefined}
         actions={
           <>
-            <ButtonLink href={`/cliente/encuestas/${id}/resultados`} variant="outline">
-              <BarChart3 />
-              Resultados
-            </ButtonLink>
+            {completed.length > 0 ? (
+              <ButtonLink href={`/cliente/encuestas/${id}/resultados`} variant="outline">
+                <BarChart3 />
+                Resultados
+              </ButtonLink>
+            ) : null}
             {canManage ? (
               <form action={duplicateSurveyAction}>
                 <input type="hidden" name="id" value={id} />
@@ -213,34 +247,43 @@ export default async function EncuestaDetallePage({
       ) : null}
 
       {canManage ? (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Ficha del operativo</CardTitle>
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                Título, ámbito, meta y metodología. El cuestionario se arma más abajo.
-              </p>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <SurveyDetailsEditor
-              survey={{
-                id: survey.id,
-                title: survey.title,
-                description: survey.description,
-                geography: survey.geography,
-                methodology: survey.methodology,
-                target_responses: survey.target_responses,
-                project_id: survey.project_id,
-              }}
-              projects={projects}
-            />
-          </CardContent>
-        </Card>
+        <nav aria-label="Pasos para armar la encuesta" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {steps.map((step, i) => (
+            <a
+              key={step.href}
+              href={step.href}
+              className={cn(
+                "group flex items-start gap-3 rounded-2xl border p-3.5 transition-colors",
+                step.state === "done"
+                  ? "border-[color-mix(in_oklab,var(--success)_30%,var(--border))] bg-[var(--success-soft)]"
+                  : step.state === "current"
+                    ? "border-[var(--primary)] bg-[var(--primary-soft)]"
+                    : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)]",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                  step.state === "done"
+                    ? "bg-[var(--success)] text-white"
+                    : step.state === "current"
+                      ? "bg-[var(--primary)] text-[var(--primary-fg)]"
+                      : "bg-[var(--surface-2)] text-[var(--muted)]",
+                )}
+              >
+                {step.state === "done" ? <CheckCircle2 className="size-4" /> : i + 1}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--foreground)]">{step.label}</span>
+                <span className="block text-xs leading-snug text-[var(--muted)]">{step.detail}</span>
+              </span>
+            </a>
+          ))}
+        </nav>
       ) : null}
 
       {/* ------------------------------------------------ estado y avance */}
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+      <div id="estado" className="grid scroll-mt-6 gap-4 lg:grid-cols-[1.3fr_1fr]">
         <Card>
           <CardContent className="flex flex-wrap items-center gap-6 p-5 sm:p-6">
             <ProgressRing value={completed.length} max={survey.target_responses} size={104} stroke={10}>
@@ -345,7 +388,7 @@ export default async function EncuestaDetallePage({
         </div>
       ) : null}
 
-      <div className="space-y-4">
+      <div id="cuestionario" className="scroll-mt-6 space-y-4">
         {questions.length === 0 && canManage && survey.status !== "cerrada" ? (
           <Card className="overflow-hidden">
             <CardContent className="p-5 sm:p-6">
@@ -544,7 +587,7 @@ export default async function EncuestaDetallePage({
           </Card>
         ) : null}
 
-        <div className={cn("grid items-start gap-4", canManage && "lg:grid-cols-2")}>
+        <div id="canal" className={cn("grid scroll-mt-6 items-start gap-4", canManage && "lg:grid-cols-2")}>
           {canManage ? (
             <Card>
               <CardContent className="p-5 sm:p-6">
@@ -581,7 +624,7 @@ export default async function EncuestaDetallePage({
                     ? "Usá el formulario de abajo."
                     : survey.web_enabled
                       ? "Esta encuesta igual puede recibir respuestas por web."
-                      : "Pedile a la administración central que arme el equipo."}
+                      : "La administración central arma el equipo: pedíselo desde acá."}
                 </p>
               ) : (
                 assignments.map((a) => {
@@ -609,11 +652,34 @@ export default async function EncuestaDetallePage({
                   Las cuotas cubren {formatNumber(totalQuota)} de {formatNumber(survey.target_responses)} casos.
                 </p>
               ) : null}
+              {!isCentralAdmin && canManage && survey.status !== "cerrada" && totalQuota < survey.target_responses ? (
+                <form action={requestFieldTeamAction} className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                  <input type="hidden" name="id" value={id} />
+                  <label className="block text-xs font-medium text-[var(--muted)]">
+                    {assignments.length ? "¿Hace falta más gente?" : "Pedir equipo de campo"}
+                    <input
+                      name="note"
+                      maxLength={300}
+                      placeholder="Opcional: zonas, fechas o cantidad de encuestadores"
+                      className="mt-1.5 block h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-sm font-semibold text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
+                  >
+                    <Send className="size-3.5" />
+                    Pedir a la administración central
+                  </button>
+                </form>
+              ) : null}
               {isCentralAdmin && survey.status !== "cerrada" ? (
                 <SurveyAssignPanel
                   surveyId={id}
                   surveyors={assignableSurveyors}
+                  hasTeam={(surveyorRows ?? []).length > 0}
                   remaining={survey.target_responses - totalQuota}
+                  geography={survey.geography}
                 />
               ) : null}
               {isCentralAdmin ? (
@@ -625,6 +691,33 @@ export default async function EncuestaDetallePage({
           </Card>
         </div>
       </div>
+
+      {canManage ? (
+        <Card id="ficha" className="scroll-mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle>Ficha del operativo</CardTitle>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Título, objetivo, ámbito, meta y metodología. Lo que cargaste al crearla; cambialo cuando haga falta.
+              </p>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <SurveyDetailsEditor
+              survey={{
+                id: survey.id,
+                title: survey.title,
+                description: survey.description,
+                geography: survey.geography,
+                methodology: survey.methodology,
+                target_responses: survey.target_responses,
+                project_id: survey.project_id,
+              }}
+              projects={projects}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

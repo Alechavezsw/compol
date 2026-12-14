@@ -565,7 +565,7 @@ function StepField({
       )}
 
       {surveyors.length ? (
-        <SurveyAssignPanel surveyId={focus.id} surveyors={surveyors} remaining={remaining} />
+        <SurveyAssignPanel surveyId={focus.id} surveyors={surveyors} hasTeam remaining={remaining} geography={focus.geography} />
       ) : (
         <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-4 text-sm text-[var(--muted)]">
           <p>Este espacio no tiene encuestadores activos.</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2, Sparkles } from "lucide-react";
 import { generateReportAction, type ActionState } from "../actions";
@@ -13,7 +13,7 @@ const KIND_HINT: Record<ReportKind, string> = {
   ejecutivo: "Lectura general y decisiones, para la máxima autoridad.",
   tecnico: "Ficha metodológica y análisis pregunta por pregunta.",
   comunicacional: "Titulares, datos para placas y qué no se puede afirmar.",
-  comparativo: "Contraste entre zonas y segmentos disponibles.",
+  comparativo: "Qué cambió desde otra ola y diferencias entre zonas y segmentos.",
 };
 
 function GenerateButton({
@@ -87,6 +87,10 @@ export function ReportForm({
   const [state, formAction] = useActionState<ActionState, FormData>(generateReportAction, {});
 
   const eligible = surveys.filter((s) => s.completed >= 10);
+  const [kind, setKind] = useState<ReportKind>(defaultKind);
+  const [surveyId, setSurveyId] = useState(defaultSurveyId ?? "");
+  // Para comparar hace falta otra ola con casos; sin ella el comparativo mira solo zonas y segmentos.
+  const waves = eligible.filter((s) => s.id !== surveyId);
 
   return (
     <form action={formAction} className={compact ? "space-y-4" : "space-y-5"}>
@@ -113,7 +117,7 @@ export function ReportForm({
         label="Encuesta"
         hint="Solo aparecen las que tienen al menos 10 casos completados."
       >
-        <Select name="survey_id" required defaultValue={defaultSurveyId ?? ""}>
+        <Select name="survey_id" required value={surveyId} onChange={(e) => setSurveyId(e.target.value)}>
           <option value="" disabled>
             Elegir encuesta…
           </option>
@@ -127,10 +131,30 @@ export function ReportForm({
 
       {!hideKind ? (
         <Field label="Tipo de informe">
-          <Select name="kind" defaultValue={defaultKind}>
+          <Select name="kind" value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>
             {(Object.keys(REPORT_KIND_LABEL) as ReportKind[]).map((k) => (
               <option key={k} value={k}>
                 {REPORT_KIND_LABEL[k]} — {KIND_HINT[k]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
+      {kind === "comparativo" ? (
+        <Field
+          label="Comparar con"
+          hint={
+            waves.length
+              ? "Otra ola del mismo monitor. Se comparan las preguntas con el mismo texto y se marca qué cambio supera el margen de error."
+              : "No hay otra encuesta con 10 casos o más: el comparativo va a contrastar solo zonas y segmentos."
+          }
+        >
+          <Select name="compare_id" defaultValue="" disabled={!waves.length}>
+            <option value="">Sin otra ola: solo zonas y segmentos</option>
+            {waves.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title} — {formatNumber(s.completed)} casos
               </option>
             ))}
           </Select>

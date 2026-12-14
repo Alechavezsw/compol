@@ -45,9 +45,12 @@ control de calidad del campo (entrevistas exprés) y limitaciones del relevamien
   comunicacional: `Material COMUNICACIONAL para el área de prensa. Devolvé titulares posibles,
 datos "placa" listos para redes (una cifra + una frase corta) solo con diferencias que superen
 el margen de error, y una guía de qué NO afirmar porque el dato no lo sostiene.`,
-  comparativo: `Análisis COMPARATIVO. Basate en la sección de cruces significativos: contrastá
-zonas y segmentos, marcá dónde las diferencias son sustantivas y dónde entran en el margen de
-ruido dado el tamaño de cada subgrupo. Si no hay cruces significativos, decilo.`,
+  comparativo: `Análisis COMPARATIVO. Si el briefing trae una sección "COMPARACION CON OTRA OLA",
+empezá por ahí: qué cambió entre olas, solo con las diferencias marcadas [SIGNIFICATIVO], y decí
+explícitamente cuáles se mantienen estables dentro del margen. Después contrastá zonas y segmentos
+con la sección de cruces significativos, marcando dónde las diferencias son sustantivas y dónde
+entran en el margen de ruido dado el tamaño de cada subgrupo. Si no hay cambios ni cruces
+significativos, decilo.`,
 };
 
 const REPORT_SCHEMA = {

@@ -1,4 +1,7 @@
-import type { SurveyStatus } from "@/lib/types";
+import type { QuestionType, SurveyStatus } from "@/lib/types";
+
+/** Tipos de pregunta que necesitan al menos dos opciones para poder responderse. */
+export const NEEDS_OPTIONS: QuestionType[] = ["opcion_unica", "opcion_multiple"];
 
 /** Transiciones de estado permitidas. La UI solo ofrece estas; el servidor lo vuelve a exigir. */
 export const STATUS_FLOW: Record<SurveyStatus, SurveyStatus[]> = {
@@ -49,6 +52,15 @@ export const NOTICES: Record<string, { tone: "success" | "warning" | "danger" | 
   transicion: { tone: "danger", text: "Ese cambio de estado no está permitido desde el estado actual." },
   "sin-preguntas": { tone: "danger", text: "Cargá al menos una pregunta antes de salir a campo." },
   "sin-opciones": { tone: "danger", text: "Hay preguntas de opción con menos de dos opciones." },
+  "sin-canal": {
+    tone: "danger",
+    text: "Nadie podría responderla todavía: habilitá el canal web o pedí equipo de campo antes de salir.",
+  },
+  "equipo-pedido": {
+    tone: "success",
+    text: "Pedido enviado. La administración central lo ve en su campana con esta encuesta ya elegida para asignar.",
+  },
+  "equipo-ya-pedido": { tone: "primary", text: "Ya hay un pedido de equipo sin leer para esta encuesta." },
   "logica-rota": { tone: "danger", text: "Hay saltos que apuntan a preguntas inexistentes o posteriores. Revisalos antes de salir a campo." },
   "con-respuestas": {
     tone: "danger",

@@ -1,6 +1,7 @@
 import { variableLabel, type CrosstabFinding, type QuestionAnalytics, type SurveyAnalytics } from "@/lib/analytics";
 import type { GeneratedReport } from "@/lib/ai/gemini";
 import type { SocialAnalytics } from "@/lib/social/analytics";
+import type { WaveComparison } from "@/lib/wave-compare";
 import { SMALL_BASE, formatDayKey } from "@/lib/stats";
 import { REPORT_KIND_LABEL, type ReportHighlight, type ReportKind } from "@/lib/types";
 
@@ -37,12 +38,14 @@ export function buildLocalReport(params: {
   analytics: SurveyAnalytics;
   findings?: CrosstabFinding[];
   social?: SocialAnalytics | null;
+  /** Comparación con otra ola, si el informe comparativo la pidió. */
+  comparison?: WaveComparison | null;
   organizationName: string;
   kind: ReportKind;
   audience?: string | null;
   focus?: string | null;
 }): GeneratedReport {
-  const { analytics, findings = [], social, organizationName, kind, audience, focus } = params;
+  const { analytics, findings = [], social, comparison, organizationName, kind, audience, focus } = params;
   const { survey, totals, questions, byZone, bySurveyor, pace, quality } = analytics;
 
   const opinion = questions.filter(
@@ -209,6 +212,26 @@ export function buildLocalReport(params: {
       totals.progress < 100 ? `- No presentar los resultados como definitivos: el campo está al ${pct(totals.progress)} de la meta.` : null,
     ].filter(Boolean) as string[];
     push(cautions.join("\n") || "- Todas las cifras destacadas superan el margen de error.");
+  }
+
+  if (kind === "comparativo" && comparison) {
+    push(`\n## Qué cambió desde «${comparison.previousTitle}»\n`);
+    if (!comparison.matched) {
+      push("Las dos olas no comparten preguntas con el mismo texto: no hay cifras para comparar.");
+    } else {
+      const moved = comparison.deltas.filter((d) => d.significant);
+      push(
+        moved.length
+          ? `De ${comparison.matched} preguntas en común, ${moved.length} ${moved.length === 1 ? "dato cambió" : "datos cambiaron"} por encima del margen de error.`
+          : `Ninguna de las ${comparison.matched} preguntas en común cambió por encima del margen de error: el escenario se mantiene estable.`,
+      );
+      push("\n| Pregunta | Indicador | Antes | Ahora | Diferencia | |", "| --- | --- | ---: | ---: | ---: | --- |");
+      for (const d of comparison.deltas) {
+        const fmt = (n: number) => (d.kind === "promedio" ? n.toFixed(2).replace(".", ",") : d.kind === "saldo" ? signed(n) : pct(n));
+        const diff = d.kind === "promedio" ? `${d.delta >= 0 ? "+" : "−"}${Math.abs(d.delta).toFixed(2).replace(".", ",")}` : signed(d.delta);
+        push(`| ${d.question} | ${d.label} | ${fmt(d.previous)} | ${fmt(d.current)} | ${diff} | ${d.significant ? "Significativo" : "Dentro del margen"} |`);
+      }
+    }
   }
 
   if (kind === "comparativo") {
