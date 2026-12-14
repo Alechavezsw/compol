@@ -10,6 +10,7 @@ import { CountUp } from "@/components/pulse/motion";
 import { Segmented } from "@/components/pulse/segmented";
 import { BalanceTrend, SocialBars, type SocialDay } from "@/components/pulse/trends";
 import { ZoneMap, type MapDot } from "@/components/pulse/zone-map";
+import { scatterAround } from "@/lib/zone-geo";
 import {
   average,
   balance,
@@ -56,7 +57,18 @@ function Kpi({ label, children, hint }: { label: string; children: React.ReactNo
   );
 }
 
-export function PulseBoard({ data, social, target }: { data: PulseData; social: SocialDay[]; target: number }) {
+export function PulseBoard({
+  data,
+  social,
+  target,
+  live = false,
+}: {
+  data: PulseData;
+  social: SocialDay[];
+  target: number;
+  /** Operativo en campo: el mapa muestra el indicador "En vivo". */
+  live?: boolean;
+}) {
   const { evaluation, agenda, scale, profile, others } = data.roles;
   const lastDay = data.days.length - 1;
 
@@ -125,13 +137,21 @@ export function PulseBoard({ data, social, target }: { data: PulseData; social: 
   // Sin zonas ubicables (por ejemplo, respuestas sin GPS) solo se pueden dibujar casos sueltos.
   const canDrawZones = mapZones.length > 0;
   const shown = canDrawZones ? view : "casos";
+  const slots = new Map<number, number>();
+  const nextSlot = (zone: number) => {
+    const slot = slots.get(zone) ?? 0;
+    slots.set(zone, slot + 1);
+    return slot;
+  };
   const dots: MapDot[] | null =
     shown === "casos"
       ? scoped.flatMap((c, id) => {
-          if (!c.p) return [];
+          // Sin GPS: alrededor del centro de su zona, para que todos los casos estén en el mapa.
+          const point = c.p ?? (centers[c.z] ? scatterAround(centers[c.z]!, String(id), nextSlot(c.z)) : null);
+          if (!point) return [];
           const answer = evaluation === null ? null : c.v[evaluation];
           const tone = typeof answer === "number" ? evalQuestion?.options[answer]?.tone : undefined;
-          return [{ id, point: c.p, color: evaluation === null ? "#b3a8ff" : MAP_TONE[tone ?? "sin_dato"] }];
+          return [{ id, point, color: evaluation === null ? "#b3a8ff" : MAP_TONE[tone ?? "sin_dato"] }];
         })
       : null;
 
@@ -319,7 +339,7 @@ export function PulseBoard({ data, social, target }: { data: PulseData; social: 
           <CardContent>
             {hasPoints ? (
               <div className="relative isolate overflow-hidden rounded-2xl bg-[#070b14]">
-                <ZoneMap zones={mapZones} dots={dots} selected={zone} onSelect={toggleZone} />
+                <ZoneMap zones={mapZones} dots={dots} selected={zone} onSelect={toggleZone} live={live} />
                 {shown === "casos" ? (
                   <div className="pointer-events-none absolute bottom-6 left-3 z-[1000] rounded-xl border border-white/10 bg-[#0b1220]/90 px-3 py-2 text-xs text-slate-300">
                     {evalQuestion ? (

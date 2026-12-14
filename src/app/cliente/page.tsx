@@ -358,7 +358,7 @@ async function Territory({ selected }: { selected?: string }) {
           ))}
         </nav>
       ) : null}
-      <PulseBoard key={current.id} data={pulse} social={socialDays} target={current.target_responses} />
+      <PulseBoard key={current.id} data={pulse} social={socialDays} target={current.target_responses} live={current.status === "activa"} />
     </section>
   );
 }

@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/stat-card";
 import { Badge, SurveyStatusBadge } from "@/components/ui/badge";
 import { FieldMap, type FieldMapPoint } from "@/components/results/field-map";
+import { placeCases } from "@/lib/zone-geo";
 import { LiveRefresh } from "@/components/results/live-refresh";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -105,19 +106,20 @@ export default async function AdminResultadosPage() {
     classifier[classifierBucket(row.classified_by)] += 1;
   }
 
-  const mapPoints: FieldMapPoint[] = responses
-    .filter((r) => r.latitude != null && r.longitude != null)
-    .slice(-2500)
-    .map((r) => ({
-      id: r.id,
-      lat: r.latitude as number,
-      lng: r.longitude as number,
-      zone: r.zone,
-      channel: r.channel,
-      submittedAt: r.submitted_at,
-      tone: "sin_dato" as const,
-      toneLabel: r.channel === "campo" ? "Campo" : "Web",
-    }));
+  // Los casos sin GPS se ubican alrededor del centro de su zona (aproximados).
+  const { placed } = placeCases(responses.slice(-2500));
+  const mapPoints: FieldMapPoint[] = placed.map(({ row: r, point, approx }) => ({
+    id: r.id,
+    lat: point[0],
+    lng: point[1],
+    approx,
+    zone: r.zone,
+    channel: r.channel,
+    submittedAt: r.submitted_at,
+    tone: "sin_dato" as const,
+    toneLabel: r.channel === "campo" ? "Campo" : "Web",
+  }));
+  const withGps = placed.filter((p) => !p.approx).length;
 
   const live = active.length > 0;
   const aiCalls = (recentAi.data ?? []) as AiCallRow[];
@@ -167,7 +169,7 @@ export default async function AdminResultadosPage() {
       key: "mapa",
       title: "Puntos en mapa",
       value: formatNumber(mapPoints.length),
-      hint: "Casos con GPS",
+      hint: withGps === mapPoints.length ? "Casos con GPS" : `${formatNumber(withGps)} con GPS, el resto por zona`,
       href: "#mapa-mediciones",
       icon: <MapPin className="size-4" />,
     },
@@ -282,7 +284,7 @@ export default async function AdminResultadosPage() {
         ) : (
           <Card>
             <CardContent className="p-3 sm:p-4">
-              <FieldMap points={mapPoints} />
+              <FieldMap points={mapPoints} live={live} />
             </CardContent>
           </Card>
         )}

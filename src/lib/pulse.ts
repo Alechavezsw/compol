@@ -4,6 +4,8 @@
  * un perfil o la línea de tiempo, sin volver a pedir nada.
  */
 
+import { zoneCoordinate } from "@/lib/zone-geo";
+
 export type EvalTone = "muy_neg" | "neg" | "neutro" | "pos" | "muy_pos" | "sin_dato";
 
 /** Orden de lectura de una barra de evaluación: de lo peor a lo mejor. */
@@ -143,7 +145,8 @@ export function zoneCenters(data: PulseData) {
       lng += c.p[1];
       n += 1;
     }
-    return n ? ([lat / n, lng / n] as [number, number]) : null;
+    // Sin GPS en ninguno de sus casos: el centro conocido de la zona, así no desaparece del mapa.
+    return n ? ([lat / n, lng / n] as [number, number]) : zoneCoordinate(data.zones[zone]);
   });
 }
 
