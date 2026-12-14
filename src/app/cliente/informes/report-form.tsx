@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2, Sparkles } from "lucide-react";
 import { generateReportAction, type ActionState } from "../actions";
@@ -13,7 +13,7 @@ const KIND_HINT: Record<ReportKind, string> = {
   ejecutivo: "Lectura general y decisiones, para la máxima autoridad.",
   tecnico: "Ficha metodológica y análisis pregunta por pregunta.",
   comunicacional: "Titulares, datos para placas y qué no se puede afirmar.",
-  comparativo: "Contraste entre zonas y segmentos disponibles.",
+  comparativo: "Qué cambió desde otra ola y diferencias entre zonas y segmentos.",
 };
 
 function GenerateButton({
@@ -87,6 +87,15 @@ export function ReportForm({
   const [state, formAction] = useActionState<ActionState, FormData>(generateReportAction, {});
 
   const eligible = surveys.filter((s) => s.completed >= 10);
+  const [kind, setKind] = useState<ReportKind>(defaultKind);
+  // Si la encuesta pedida por URL no llega a 10 casos, el select no puede quedar en blanco.
+  const [surveyId, setSurveyId] = useState(
+    eligible.some((s) => s.id === defaultSurveyId) ? defaultSurveyId! : (eligible[0]?.id ?? ""),
+  );
+  // Para comparar hace falta otra ola con casos; sin ella el comparativo mira solo zonas y segmentos.
+  const waves = eligible.filter((s) => s.id !== surveyId);
+
+  if (!eligible.length) return <NoSurveyYet surveys={surveys} />;
 
   return (
     <form action={formAction} className={compact ? "space-y-4" : "space-y-5"}>
@@ -113,7 +122,7 @@ export function ReportForm({
         label="Encuesta"
         hint="Solo aparecen las que tienen al menos 10 casos completados."
       >
-        <Select name="survey_id" required defaultValue={defaultSurveyId ?? ""}>
+        <Select name="survey_id" required value={surveyId} onChange={(e) => setSurveyId(e.target.value)}>
           <option value="" disabled>
             Elegir encuesta…
           </option>
@@ -127,10 +136,30 @@ export function ReportForm({
 
       {!hideKind ? (
         <Field label="Tipo de informe">
-          <Select name="kind" defaultValue={defaultKind}>
+          <Select name="kind" value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>
             {(Object.keys(REPORT_KIND_LABEL) as ReportKind[]).map((k) => (
               <option key={k} value={k}>
                 {REPORT_KIND_LABEL[k]} — {KIND_HINT[k]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
+      {kind === "comparativo" ? (
+        <Field
+          label="Comparar con"
+          hint={
+            waves.length
+              ? "Otra ola del mismo monitor. Se comparan las preguntas con el mismo texto y se marca qué cambio supera el margen de error."
+              : "No hay otra encuesta con 10 casos o más: el comparativo va a contrastar solo zonas y segmentos."
+          }
+        >
+          <Select name="compare_id" defaultValue="" disabled={!waves.length}>
+            <option value="">Sin otra ola: solo zonas y segmentos</option>
+            {waves.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title} — {formatNumber(s.completed)} casos
               </option>
             ))}
           </Select>
@@ -181,16 +210,40 @@ export function ReportForm({
         </p>
       ) : null}
 
-      <GenerateButton
-        disabled={writer === "missing" || eligible.length === 0}
-        label={submitLabel}
-      />
-
-      {eligible.length === 0 ? (
-        <p className="text-center text-xs text-[var(--muted)]">
-          Ninguna de tus encuestas llegó todavía a 10 casos completados.
-        </p>
-      ) : null}
+      <GenerateButton disabled={writer === "missing"} label={submitLabel} />
     </form>
+  );
+}
+
+/**
+ * Sin encuestas con 10 casos no hay informe de encuesta posible: en lugar de un
+ * formulario vacío, muestra cuánto le falta a cada una.
+ */
+function NoSurveyYet({ surveys }: { surveys: { id: string; title: string; completed: number }[] }) {
+  const closest = [...surveys].sort((a, b) => b.completed - a.completed).slice(0, 4);
+  return (
+    <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm">
+      <p className="font-semibold text-[var(--foreground)]">Todavía no hay encuesta para informar</p>
+      <p className="mt-1 text-[var(--muted)]">
+        El informe de encuesta se habilita cuando una junta 10 casos completos, para no sacar conclusiones de muy pocas respuestas.
+      </p>
+      {closest.length ? (
+        <ul className="mt-4 space-y-3">
+          {closest.map((s) => (
+            <li key={s.id}>
+              <div className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="truncate font-medium text-[var(--foreground)]">{s.title}</span>
+                <span className="shrink-0 text-[var(--muted)] tabular-nums">{formatNumber(s.completed)} de 10</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
+                <div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${Math.min(100, s.completed * 10)}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-[var(--muted)]">Este espacio no tiene encuestas todavía.</p>
+      )}
+    </div>
   );
 }

@@ -1,8 +1,9 @@
 "use server";
 
+import { compareWaves, waveBriefing, type WaveComparison } from "@/lib/wave-compare";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, tryCreateAdminClient } from "@/lib/supabase/server";
 import { requireClientViewer, requireOrganization } from "@/lib/auth";
 import { resolveClientOrganization } from "@/lib/admin-org";
 import { computeAnalytics, keyFindings, loadSurveyData, type AnalyticsFilters } from "@/lib/analytics";
@@ -14,7 +15,7 @@ import { buildLocalReport } from "@/lib/demo/report";
 import { loadQuestions } from "@/lib/questions";
 import { isBranchable, looksExclusive } from "@/lib/survey-logic";
 import { WIDGET_MODES, newPublicToken } from "@/lib/web";
-import { STATUS_FLOW, isExpired } from "@/lib/survey-status";
+import { NEEDS_OPTIONS, STATUS_FLOW, isExpired } from "@/lib/survey-status";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { computeSocial, socialBriefing } from "@/lib/social/analytics";
 import { addDays, todayKey } from "@/lib/stats";
@@ -45,7 +46,6 @@ const QUESTION_TYPES: QuestionType[] = [
   "si_no",
 ];
 const REPORT_KINDS: ReportKind[] = ["ejecutivo", "tecnico", "comunicacional", "comparativo"];
-const NEEDS_OPTIONS: QuestionType[] = ["opcion_unica", "opcion_multiple"];
 const SERVICE_LINES: ServiceLine[] = [
   "opinion_publica",
   "tracking",
@@ -302,6 +302,14 @@ export async function updateSurveyStatusAction(formData: FormData) {
     if (!questions.length) flash(id, "sin-preguntas");
     if (logicProblems(questions).length) flash(id, "logica-rota");
     if (questions.some((q) => NEEDS_OPTIONS.includes(q.type) && q.options.length < 2)) flash(id, "sin-opciones");
+    // Sin canal web ni encuestadores, nadie podría responderla: quedaría "en campo" vacía.
+    if (!survey.web_enabled) {
+      const { count } = await supabase
+        .from("survey_assignments")
+        .select("id", { count: "exact", head: true })
+        .eq("survey_id", id);
+      if (!count) flash(id, "sin-canal");
+    }
   }
 
   await supabase
@@ -315,6 +323,56 @@ export async function updateSurveyStatusAction(formData: FormData) {
   revalidatePath("/cliente");
   revalidatePath("/campo");
   flash(id, status === "activa" ? (survey.status === "borrador" ? "en-campo" : "reactivada") : status);
+}
+
+/**
+ * El organismo no gestiona encuestadores (lo hace la administración central),
+ * pero sí puede pedir equipo: le llega un aviso a cada super_admin con el link a
+ * la asignación de esa encuesta ya elegida. Un pedido sin leer por encuesta.
+ */
+export async function requestFieldTeamAction(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const note = String(formData.get("note") ?? "").trim().slice(0, 300);
+  const { viewer, supabase, survey } = await requireManagedSurvey(id);
+  if (!survey) return;
+  if (survey.status === "cerrada") flash(id, "error");
+
+  // Los perfiles de la administración central no los ve el organismo por RLS.
+  const admin = tryCreateAdminClient();
+  if (!admin) flash(id, "error");
+  const [{ data: admins }, { data: assignments }, { data: org }] = await Promise.all([
+    admin.from("profiles").select("id").eq("role", "super_admin").eq("is_active", true),
+    supabase.from("survey_assignments").select("quota").eq("survey_id", id),
+    supabase.from("organizations").select("name").eq("id", survey.organization_id).maybeSingle(),
+  ]);
+  if (!admins?.length) flash(id, "error");
+
+  const { data: requests } = await admin
+    .from("notifications")
+    .select("read_at, meta")
+    .eq("kind", "field_team_request")
+    .eq("user_id", admins[0]!.id);
+  const pending = (requests ?? []).some(
+    (n) => !n.read_at && (n.meta as { survey_id?: string } | null)?.survey_id === id,
+  );
+  if (pending) flash(id, "equipo-ya-pedido");
+
+  const covered = (assignments ?? []).reduce((sum, a) => sum + a.quota, 0);
+  const gap = Math.max(0, survey.target_responses - covered);
+  await admin.from("notifications").insert(
+    admins.map((a) => ({
+      user_id: a.id,
+      kind: "field_team_request",
+      title: `${org?.name ?? "Un organismo"} pide equipo de campo`,
+      body:
+        `«${survey.title}»: meta ${survey.target_responses}, cuotas asignadas ${covered}` +
+        (gap ? `, faltan ${gap}.` : ".") +
+        (note ? ` Nota: ${note}` : ""),
+      href: `/admin/encuestadores?org=${survey.organization_id}&encuesta=${id}#asignar`,
+      meta: { survey_id: id, requested_by: viewer.profile.id },
+    })),
+  );
+  flash(id, "equipo-pedido");
 }
 
 /** Extiende, cambia o quita la fecha de cierre. Sin fecha, la encuesta sigue abierta hasta cerrarla a mano. */
@@ -979,6 +1037,22 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
     };
   }
 
+  // Comparativo entre olas: la otra encuesta tiene que ser del mismo organismo y tener casos.
+  const compareId = kind === "comparativo" ? String(formData.get("compare_id") ?? "") : "";
+  let comparison: WaveComparison | null = null;
+  if (compareId) {
+    if (compareId === surveyId) return { error: "Elegí otra ola para comparar, no la misma encuesta." };
+    const other = await loadSurveyData(supabase, compareId);
+    if (!other || other.survey.organization_id !== organization.id) {
+      return { error: "No se encontró la ola para comparar." };
+    }
+    const otherAnalytics = computeAnalytics(other);
+    if (otherAnalytics.totals.completed < 10) {
+      return { error: `«${other.survey.title}» tiene ${otherAnalytics.totals.completed} casos: hacen falta al menos 10 para comparar.` };
+    }
+    comparison = compareWaves(analytics, otherAnalytics);
+  }
+
   // Dejamos la fila creada antes de llamar al modelo: si algo falla, el error
   // queda registrado y visible en el listado.
   const { data: report, error: insertError } = await supabase
@@ -1018,6 +1092,7 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
       analytics,
       findings,
       social,
+      comparison,
       organizationName: organization.name,
       kind,
       audience,
@@ -1032,6 +1107,7 @@ export async function generateReportAction(_prev: ActionState, formData: FormDat
           analytics,
           findings,
           socialSummary: social ? socialBriefing(social) : undefined,
+          comparison: comparison ? waveBriefing(comparison) : undefined,
           organizationName: organization.name,
           kind,
           audience,

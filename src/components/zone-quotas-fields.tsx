@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { GRAN_SAN_JUAN_QUOTAS } from "@/lib/san-juan-zones";
+import { GRAN_SAN_JUAN_QUOTAS, SAN_JUAN_ZONES } from "@/lib/san-juan-zones";
 import { Input } from "@/components/ui/field";
 
 export function ZoneQuotasFields({
@@ -10,6 +10,7 @@ export function ZoneQuotasFields({
 }: {
   initial?: { zone: string; quota: number }[];
 }) {
+  const listId = useId();
   const [rows, setRows] = useState(initial.length ? initial : [{ zone: "", quota: 10 }]);
   const total = rows.reduce((sum, r) => sum + (Number.isFinite(r.quota) ? r.quota : 0), 0);
 
@@ -29,6 +30,9 @@ export function ZoneQuotasFields({
             }
             aria-label={`Departamento ${i + 1}`}
             placeholder="Capital"
+            // Sugerencias con los nombres que usa el campo para contar avance por zona.
+            list={listId}
+            autoComplete="off"
             maxLength={80}
             required
             className="flex-1"
@@ -58,6 +62,11 @@ export function ZoneQuotasFields({
           ) : null}
         </div>
       ))}
+      <datalist id={listId}>
+        {SAN_JUAN_ZONES.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
       <button
         type="button"
         onClick={() => setRows((prev) => [...prev, { zone: "", quota: 10 }])}

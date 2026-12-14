@@ -23,6 +23,8 @@ export function TerritoryExplorer({
   centers,
   selected,
   points,
+  unplaced = 0,
+  live = false,
   hasEvaluation,
   hasAverage,
   note,
@@ -33,6 +35,10 @@ export function TerritoryExplorer({
   /** Zona filtrada en la dirección, si hay una. */
   selected: string | null;
   points: FieldMapPoint[];
+  /** Casos sin GPS ni zona conocida: no entran en el mapa. */
+  unplaced?: number;
+  /** Operativo en campo: el mapa muestra que se actualiza solo. */
+  live?: boolean;
   hasEvaluation: boolean;
   hasAverage: boolean;
   /** Pregunta que define el saldo, para explicar el ranking. */
@@ -84,7 +90,7 @@ export function TerritoryExplorer({
             <div>
               <CardTitle>Mapa del territorio</CardTitle>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                {shown === "zonas" ? "Tocá una zona para filtrar todos los resultados." : "Cada punto es un caso con ubicación aproximada."}
+                {shown === "zonas" ? "Tocá una zona para filtrar todos los resultados." : "Cada punto es un caso. Los que no traen GPS se ubican dentro de su zona."}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -107,12 +113,12 @@ export function TerritoryExplorer({
           <CardContent>
             {shown === "zonas" ? (
               <div className="relative isolate overflow-hidden rounded-2xl bg-[#070b14]">
-                <ZoneMap zones={mapZones} dots={null} selected={selectedIndex} onSelect={byIndex} compact />
+                <ZoneMap zones={mapZones} dots={null} selected={selectedIndex} onSelect={byIndex} compact live={live} />
                 <MapLegend metric={metric} low={low} high={high} />
               </div>
             ) : (
               <div className="relative isolate">
-                <FieldMap points={points} />
+                <FieldMap points={points} live={live} unplaced={unplaced} />
               </div>
             )}
           </CardContent>

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Eye, Sparkles } from "lucide-react";
+import { Eye, Radar, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReportForm } from "./report-form";
 import { ReportLibrary } from "./library";
+import { RadarReportForm } from "./radar-report-form";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { canManage, isClientReadOnly, requireClientViewer } from "@/lib/auth";
@@ -249,26 +250,39 @@ export default async function InformesPage({
         </div>
 
         {canGenerate ? (
-          <Card className="h-fit xl:col-span-2 xl:order-last">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Sparkles className="size-4 text-[var(--accent)]" />
-                <CardTitle>Generar informe</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <p className="mb-4 text-xs leading-relaxed text-[var(--muted)]">
-                Podés mandarlo al perfil de un político en el mismo paso. Él lo ve sin poder editarlo.
-              </p>
-              <ReportForm
-                surveys={surveys}
-                defaultSurveyId={encuesta}
-                writer={writer}
-                organizationId={organization.id}
-                politicos={politicos}
-              />
-            </CardContent>
-          </Card>
+          <div className="space-y-4 xl:col-span-2 xl:order-last">
+            <Card className="h-fit">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Sparkles className="size-4 text-[var(--accent)]" />
+                  <CardTitle>Generar informe</CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <p className="mb-4 text-xs leading-relaxed text-[var(--muted)]">
+                  Podés mandarlo al perfil de un político en el mismo paso. Él lo ve sin poder editarlo.
+                </p>
+                <ReportForm
+                  surveys={surveys}
+                  defaultSurveyId={encuesta}
+                  writer={writer}
+                  organizationId={organization.id}
+                  politicos={politicos}
+                />
+              </CardContent>
+            </Card>
+            <Card className="h-fit">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Radar className="size-4 text-[var(--accent)]" />
+                  <CardTitle>Informe del radar</CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <RadarReportForm organizationId={organization.id} politicos={politicos} />
+              </CardContent>
+            </Card>
+          </div>
         ) : null}
       </div>
     </div>

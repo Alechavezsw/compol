@@ -6,6 +6,7 @@ import "leaflet/dist/leaflet.css";
 import { Play } from "lucide-react";
 import { CASE_TONE, CASE_TONE_ORDER, type CaseTone } from "@/lib/case-tone";
 import { formatDateTime } from "@/lib/utils";
+import { LiveBadge } from "./live-badge";
 
 export type FieldMapPoint = {
   id: string;
@@ -16,6 +17,8 @@ export type FieldMapPoint = {
   submittedAt: string | null;
   tone: CaseTone;
   toneLabel: string | null;
+  /** Sin GPS: ubicado alrededor del centro de su zona. */
+  approx?: boolean;
 };
 
 function FitBounds({ points }: { points: FieldMapPoint[] }) {
@@ -38,7 +41,17 @@ function FitBounds({ points }: { points: FieldMapPoint[] }) {
  * (el operativo sigue en campo y la página se refresca sola) no repite todo
  * el recorrido: solo destaca los puntos que acaban de aparecer.
  */
-export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
+export function FieldMapInner({
+  points,
+  live = false,
+  unplaced = 0,
+}: {
+  points: FieldMapPoint[];
+  /** El operativo está en campo: se muestra el indicador "En vivo". */
+  live?: boolean;
+  /** Casos sin GPS ni zona conocida: no se pueden dibujar, pero se avisa cuántos son. */
+  unplaced?: number;
+}) {
   const sorted = useMemo(
     () =>
       [...points].sort((a, b) => {
@@ -105,6 +118,7 @@ export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
 
   const visible = sorted.slice(0, shown);
   const center: [number, number] = sorted.length ? [sorted[0].lat, sorted[0].lng] : [-31.5375, -68.5364];
+  const approxCount = sorted.filter((p) => p.approx).length;
   const present = CASE_TONE_ORDER.filter((key) => sorted.some((p) => p.tone === key));
 
   return (
@@ -122,13 +136,14 @@ export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
             <CircleMarker
               key={p.id}
               center={[p.lat, p.lng]}
-              radius={fresh ? 10 : 7}
+              radius={fresh ? 10 : p.approx ? 5 : 6}
               pathOptions={{
-                color: "#041016",
+                color: p.approx ? tone.color : "#041016",
                 fillColor: tone.color,
-                fillOpacity: 0.92,
+                fillOpacity: p.approx ? 0.35 : 0.92,
                 weight: 1.5,
-                className: fresh ? "field-map-marker-new" : undefined,
+                dashArray: p.approx ? "2 2" : undefined,
+                className: fresh ? "field-map-marker-new" : "field-map-dot",
               }}
             >
               <Tooltip direction="top" offset={[0, -8]} className="field-map-tip">
@@ -138,6 +153,7 @@ export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
                 <span className="mt-0.5 block text-[11px] text-slate-300">
                   {p.zone ?? "Web"} · {p.submittedAt ? formatDateTime(p.submittedAt) : "—"}
                 </span>
+                {p.approx ? <span className="mt-0.5 block text-[10px] text-slate-400">Sin GPS: ubicado en su zona</span> : null}
               </Tooltip>
             </CircleMarker>
           );
@@ -146,6 +162,8 @@ export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
 
       <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#070b14]/70 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#070b14]/80 to-transparent" />
+
+      {live ? <LiveBadge /> : null}
 
       <button
         type="button"
@@ -166,6 +184,8 @@ export function FieldMapInner({ points }: { points: FieldMapPoint[] }) {
         <span className="ml-1 text-slate-400">
           {shown}/{sorted.length} casos
           {justAdded.size ? ` · +${justAdded.size} nuevo${justAdded.size > 1 ? "s" : ""}` : ""}
+          {approxCount ? ` · ${approxCount} sin GPS, en su zona` : ""}
+          {unplaced ? ` · ${unplaced} sin ubicación` : ""}
         </span>
       </div>
     </div>

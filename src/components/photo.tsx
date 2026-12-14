@@ -8,7 +8,7 @@ export function Photo({
   className,
   sizes,
   priority,
-  quality = 85,
+  quality = 75,
 }: {
   src: string;
   alt: string;
@@ -55,7 +55,7 @@ export function Polaroid({
         <Photo
           src={src}
           alt={alt}
-          quality={100}
+         
           sizes="(max-width: 768px) 50vw, 280px"
           className="transition-transform duration-700 ease-out group-hover:scale-110"
         />

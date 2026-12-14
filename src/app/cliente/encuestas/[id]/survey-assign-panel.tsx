@@ -6,22 +6,30 @@ import { assignSurveyorAction, type ActionState } from "@/app/admin/actions";
 import { Field, FormMessage, Select } from "@/components/ui/field";
 import { ZoneQuotasFields } from "@/components/zone-quotas-fields";
 import { SubmitButton } from "@/components/submit-button";
+import { parseGeography } from "@/lib/san-juan-geography";
 
 export function SurveyAssignPanel({
   surveyId,
   surveyors,
+  hasTeam,
   remaining,
+  geography,
 }: {
   surveyId: string;
   surveyors: { id: string; name: string }[];
+  /** La organización tiene encuestadores activos (aunque ya estén todos en esta encuesta). */
+  hasTeam: boolean;
   remaining: number;
+  geography: string | null;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(assignSurveyorAction, {});
 
   if (surveyors.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)]">
-        No hay encuestadores en esta organización. Creá uno desde Usuarios o Encuestadores.
+        {hasTeam
+          ? "Todo el equipo activo de esta organización ya está en la encuesta. Para sumar gente, dá de alta un encuestador nuevo."
+          : "No hay encuestadores en esta organización. Creá uno desde Usuarios o Encuestadores."}
       </p>
     );
   }
@@ -31,7 +39,9 @@ export function SurveyAssignPanel({
       <input type="hidden" name="survey_id" value={surveyId} />
       <p className="text-sm font-medium text-[var(--foreground)]">Asignar encuestador</p>
       <p className="text-xs text-[var(--muted)]">
-        Sin cubrir por otras cuotas: {Math.max(0, remaining)} casos.
+        {remaining > 0
+          ? `Faltan ${remaining} casos para la meta: se proponen como cuota.`
+          : "Las cuotas ya cubren la meta: lo que sumes es refuerzo."}
       </p>
 
       <Field label="Encuestador">
@@ -48,7 +58,7 @@ export function SurveyAssignPanel({
       </Field>
 
       <Field>
-        <ZoneQuotasFields />
+        <ZoneQuotasFields initial={[{ zone: parseGeography(geography).department, quota: Math.max(1, remaining) }]} />
       </Field>
 
       {state.error ? <FormMessage>{state.error}</FormMessage> : null}

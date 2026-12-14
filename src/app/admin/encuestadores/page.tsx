@@ -19,9 +19,13 @@ import type { Profile, Survey, SurveyAssignment } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Encuestadores" };
 
-export default async function EncuestadoresPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
+export default async function EncuestadoresPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ org?: string; encuesta?: string }>;
+}) {
   await requireRole(["super_admin"]);
-  const { org } = await searchParams;
+  const { org, encuesta } = await searchParams;
   const supabase = await createClient();
 
   const [{ data: orgRows }, { data: profileRows }, { data: surveyRows }, { data: assignmentRows }, { data: quotaRows }, responses] =
@@ -159,7 +163,15 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
           <strong className="font-semibold">Cuotas por debajo de la meta:</strong>{" "}
           {uncovered.map((x, i) => (
             <span key={x.survey.id}>
-              {i ? " · " : ""}«{x.survey.title}» ({orgName.get(x.survey.organization_id)}) necesita {formatNumber(x.gap)} casos más
+              {i ? " · " : ""}
+              <Link
+                href={`/admin/encuestadores?${org ? `org=${org}&` : ""}encuesta=${x.survey.id}#asignar`}
+                className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                title="Abrir la asignación con esta encuesta elegida"
+              >
+                «{x.survey.title}»
+              </Link>{" "}
+              ({orgName.get(x.survey.organization_id)}) necesita {formatNumber(x.gap)} casos más
             </span>
           ))}
           .
@@ -306,18 +318,20 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
             })}
           </div>
 
-          <Card className="h-fit xl:sticky xl:top-6">
+          <Card id="asignar" className="h-fit scroll-mt-6 xl:sticky xl:top-6">
             <CardHeader>
               <div>
                 <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--primary)] uppercase">Paso 2</p>
                 <CardTitle className="mt-1">Asignar a una encuesta</CardTitle>
                 <p className="mt-1 text-sm text-[var(--muted)]">
-                  Elegí encuestador, encuesta y cuotas por departamento. Solo ve operativos de su organización.
+                  Elegí la encuesta a cubrir, quién va y con cuántos casos. Se propone lo que falta para la meta.
                 </p>
               </div>
             </CardHeader>
             <CardContent className="pt-4">
               <AssignForm
+                key={encuesta ?? "nueva"}
+                defaultSurveyId={encuesta}
                 surveyors={surveyors
                   .filter((s) => s.is_active)
                   .map((s) => ({
@@ -333,7 +347,10 @@ export default async function EncuestadoresPage({ searchParams }: { searchParams
                     title: s.title,
                     status: s.status,
                     organization_id: s.organization_id,
+                    organization: orgName.get(s.organization_id) ?? "",
+                    target: s.target_responses,
                     remaining: s.target_responses - (quotaBySurvey.get(s.id) ?? 0),
+                    geography: s.geography ?? null,
                   }))}
               />
             </CardContent>

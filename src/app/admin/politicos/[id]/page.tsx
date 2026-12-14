@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowLeft, Eye } from "lucide-react";
+import { ArrowLeft, Eye, Sparkles } from "lucide-react";
+import { ButtonLink } from "@/components/ui/button";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -206,7 +207,10 @@ export default async function PoliticoPerfilPage({
   if (orgId && projects.length && hasQuestions) suggested = 4;
   if (orgId && projects.length && published) suggested = 5;
   const requested = Number(query.paso);
-  const open = requested >= 1 && requested <= suggested ? requested : suggested;
+  // Los informes (radar, enviar uno listo, encuesta con casos) se pueden hacer desde el perfil
+  // apenas hay espacio: no hace falta esperar a que la encuesta salga a campo.
+  const reachable = (n: number) => n >= 1 && (n <= suggested || (n === 5 && Boolean(orgId)));
+  const open = reachable(requested) ? requested : suggested;
 
   type SharedRow = {
     report_id: string;
@@ -293,9 +297,17 @@ export default async function PoliticoPerfilPage({
               ) : null}
             </div>
           </div>
-          <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">
-            <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
-            <p>Producís acá, de a un paso. Él lo ve en solo lectura y recibe aviso cuando le llega un informe.</p>
+          <div className="flex flex-col gap-3 lg:max-w-sm">
+            <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)]">
+              <Eye className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" />
+              <p>Producís acá, de a un paso. Él lo ve en solo lectura y recibe aviso cuando le llega un informe.</p>
+            </div>
+            {orgId ? (
+              <ButtonLink href={`/admin/politicos/${politico.id}?paso=5#lectura`} className="self-start lg:self-end">
+                <Sparkles />
+                Generar informe para este perfil
+              </ButtonLink>
+            ) : null}
           </div>
         </div>
       </section>

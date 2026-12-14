@@ -64,7 +64,7 @@ export function paintZones(zones: MapSummary[], centers: ([number, number] | nul
         index: z.index,
         name: z.name,
         center,
-        radius: z.count ? 18 + 24 * Math.sqrt(z.count / maxCount) : 10,
+        radius: z.count ? 24 + 16 * Math.sqrt(z.count / maxCount) : 16,
         color: color(z),
         value: reading(z),
         few: z.count > 0 && z.count < SMALL_BASE,

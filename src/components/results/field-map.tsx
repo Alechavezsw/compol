@@ -12,8 +12,8 @@ const FieldMapInner = dynamic(() => import("./field-map-inner").then((m) => m.Fi
   ),
 });
 
-export function FieldMap({ points }: { points: FieldMapPoint[] }) {
-  return <FieldMapInner points={points} />;
+export function FieldMap(props: { points: FieldMapPoint[]; live?: boolean; unplaced?: number }) {
+  return <FieldMapInner {...props} />;
 }
 
 export type { FieldMapPoint };

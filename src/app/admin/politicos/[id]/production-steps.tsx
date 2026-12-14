@@ -43,7 +43,7 @@ import { ProvisionWorkspaceForm } from "./provision-workspace-form";
 import { ResetPasswordForm } from "./reset-password-form";
 import { ProjectStepForm } from "./project-step-form";
 import { PublishSurveyButton } from "./publish-survey-button";
-import { RadarReportForm } from "./radar-report-form";
+import { RadarReportForm } from "@/app/cliente/informes/radar-report-form";
 import { SendReportForm, type ReadyReportOption } from "./send-report-form";
 
 const STEPS = [
@@ -164,7 +164,7 @@ export function ProductionSteps({
 
       <ol className="grid gap-2 sm:grid-cols-5">
         {STEPS.map((step) => {
-          const locked = step.n > suggested;
+          const locked = step.n > suggested && !(step.n === 5 && orgId);
           const current = step.n === open;
           const done = step.n < suggested;
           const className = [
@@ -258,6 +258,7 @@ export function ProductionSteps({
 
         {open === 5 && orgId ? (
           <StepReading
+            early={suggested < 5}
             politicoId={politicoId}
             orgId={orgId}
             orgName={orgName}
@@ -565,7 +566,7 @@ function StepField({
       )}
 
       {surveyors.length ? (
-        <SurveyAssignPanel surveyId={focus.id} surveyors={surveyors} remaining={remaining} />
+        <SurveyAssignPanel surveyId={focus.id} surveyors={surveyors} hasTeam remaining={remaining} geography={focus.geography} />
       ) : (
         <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-4 text-sm text-[var(--muted)]">
           <p>Este espacio no tiene encuestadores activos.</p>
@@ -598,6 +599,7 @@ function StepField({
 }
 
 function StepReading({
+  early,
   politicoId,
   orgId,
   orgName,
@@ -612,6 +614,8 @@ function StepReading({
   estimateFocus,
   focusId,
 }: {
+  /** El espacio todavía no tiene encuesta en campo: se llega igual, por el radar o un informe listo. */
+  early: boolean;
   politicoId: string;
   orgId: string;
   orgName: string | null;
@@ -628,11 +632,15 @@ function StepReading({
 }) {
   const orgQs = orgId;
   return (
-    <div className="space-y-8">
+    <div id="lectura" className="scroll-mt-6 space-y-8">
       <StepLead
         kicker="Paso 5"
         title="Informes y el resto de la lectura"
-        body={`La operación de ${orgName ?? "este espacio"} ya puede leerse. Generá el informe, la estimación y el cruce económico, y mandáselo. Radar, dirigentes y electoral quedan en esta misma página.`}
+        body={
+          early
+            ? `Todo lo que generes acá le llega a ${orgName ?? "este espacio"} en su perfil. Los informes de encuesta se habilitan cuando una encuesta junta 10 casos; el del radar y los ya listos se pueden mandar ahora.`
+            : `La operación de ${orgName ?? "este espacio"} ya puede leerse. Generá el informe, la estimación y el cruce económico, y mandáselo. Radar, dirigentes y electoral quedan en esta misma página.`
+        }
       />
 
       {focusId ? (

@@ -66,11 +66,12 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims refresca la sesión si venció y verifica la firma del token con las
+  // claves públicas del proyecto (cacheadas), sin ir a Supabase Auth en cada
+  // pedido como getUser. Con claves simétricas (HS256) cae solo a getUser.
+  const { data } = await supabase.auth.getClaims();
 
-  return guard(request, Boolean(user)) ?? response;
+  return guard(request, Boolean(data?.claims?.sub)) ?? response;
 }
 
 /**

@@ -28,6 +28,8 @@ import { CrosstabPicker, FilterBar } from "@/components/results/controls";
 import { AskBox } from "@/components/results/ask-box";
 import { CrosstabView } from "@/components/results/crosstab-view";
 import { TerritoryExplorer, type ZoneView } from "@/components/results/territory-explorer";
+import type { FieldMapPoint } from "@/components/results/field-map";
+import { placeCases } from "@/lib/zone-geo";
 import { AnimatedNumber } from "@/components/pulse/motion";
 import type { LikertRow } from "@/components/pulse/bars";
 import { distribution, filterCases, zoneCenters, zoneSummaries } from "@/lib/pulse";
@@ -143,24 +145,23 @@ export default async function ResultadosPage({
   const paceInfo = PACE[pace.status];
 
   const evaluation = pickEvaluationQuestion(data.questions);
-  const geoPoints = applyFilters(data, data.responses, filters)
-    .filter(
-      (r): r is typeof r & { latitude: number; longitude: number } =>
-        r.status === "completada" && r.latitude !== null && r.longitude !== null,
-    )
-    .map((r) => {
-      const tone = caseForAnswers(evaluation, data.values.get(r.id));
-      return {
-        id: r.id,
-        lat: r.latitude,
-        lng: r.longitude,
-        zone: r.zone,
-        channel: (r.channel ?? "campo") as "campo" | "web",
-        submittedAt: r.submitted_at,
-        tone: tone.tone,
-        toneLabel: tone.label,
-      };
-    });
+  // Todos los casos completos van al mapa: los que no traen GPS se ubican
+  // alrededor del centro conocido de su zona y se marcan como aproximados.
+  const { placed, unplaced } = placeCases(applyFilters(data, data.responses, filters).filter((r) => r.status === "completada"));
+  const geoPoints: FieldMapPoint[] = placed.map(({ row: r, point, approx }) => {
+    const tone = caseForAnswers(evaluation, data.values.get(r.id));
+    return {
+      id: r.id,
+      lat: point[0],
+      lng: point[1],
+      approx,
+      zone: r.zone,
+      channel: (r.channel ?? "campo") as "campo" | "web",
+      submittedAt: r.submitted_at,
+      tone: tone.tone,
+      toneLabel: tone.label,
+    };
+  });
 
   // --- Territorio: cada zona con todos los filtros puestos menos el de zona, para poder compararlas.
   const everything = buildPulse(data);
@@ -371,6 +372,8 @@ export default async function ResultadosPage({
             centers={everything ? zoneCenters(everything) : []}
             selected={filters.zone ?? null}
             points={geoPoints}
+            unplaced={unplaced}
+            live={survey.status === "activa"}
             hasEvaluation={evaluationIndex !== null}
             hasAverage={(acrossZones?.roles.scale ?? null) !== null}
             note={evaluationIndex === null ? null : (acrossZones?.questions[evaluationIndex].text ?? null)}
