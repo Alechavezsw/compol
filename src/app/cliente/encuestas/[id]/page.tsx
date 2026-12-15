@@ -16,7 +16,6 @@ import {
   GitBranch,
   Globe,
   Hash,
-  Send,
   ShieldCheck,
   Sparkles,
   StopCircle,
@@ -40,7 +39,6 @@ import { SurveyAssignPanel } from "./survey-assign-panel";
 import {
   clearLogicAction,
   copyQuestionnaireAction,
-  requestFieldTeamAction,
   deleteQuestionAction,
   duplicateSurveyAction,
   moveQuestionAction,
@@ -634,7 +632,7 @@ export default async function EncuestaDetallePage({
                     ? "Usá el formulario de abajo."
                     : survey.web_enabled
                       ? "Esta encuesta igual puede recibir respuestas por web."
-                      : "La administración central arma el equipo: pedíselo desde acá."}
+                      : "La central arma el equipo de campo."}
                 </p>
               ) : (
                 assignments.map((a) => {
@@ -661,27 +659,6 @@ export default async function EncuestaDetallePage({
                   <Target className="size-3.5" />
                   Las cuotas cubren {formatNumber(totalQuota)} de {formatNumber(survey.target_responses)} casos.
                 </p>
-              ) : null}
-              {!isCentralAdmin && canManage && survey.status !== "cerrada" && totalQuota < survey.target_responses ? (
-                <form action={requestFieldTeamAction} className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
-                  <input type="hidden" name="id" value={id} />
-                  <label className="block text-xs font-medium text-[var(--muted)]">
-                    {assignments.length ? "¿Hace falta más gente?" : "Pedir equipo de campo"}
-                    <input
-                      name="note"
-                      maxLength={300}
-                      placeholder="Opcional: zonas, fechas o cantidad de encuestadores"
-                      className="mt-1.5 block h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-sm font-semibold text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
-                  >
-                    <Send className="size-3.5" />
-                    Pedir a la administración central
-                  </button>
-                </form>
               ) : null}
               {isCentralAdmin && survey.status !== "cerrada" ? (
                 <SurveyAssignPanel

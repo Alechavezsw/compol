@@ -44,7 +44,6 @@ export default async function DirigentesPage({
       />
     );
   }
-  const { profile } = viewer;
   const supabase = await createClient();
 
   const { data: dirigentesData } = await supabase
@@ -68,7 +67,8 @@ export default async function DirigentesPage({
     }
   }
 
-  const canManage = profile.role === "org_admin";
+  // Las mediciones las carga la central; el político solo las mira.
+  const canManage = false;
 
   return (
     <div className="space-y-7">

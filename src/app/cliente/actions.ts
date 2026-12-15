@@ -3,7 +3,7 @@
 import { compareWaves, waveBriefing, type WaveComparison } from "@/lib/wave-compare";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createClient, tryCreateAdminClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { requireClientViewer, requireOrganization } from "@/lib/auth";
 import { resolveClientOrganization } from "@/lib/admin-org";
 import { computeAnalytics, keyFindings, loadSurveyData, type AnalyticsFilters } from "@/lib/analytics";
@@ -26,7 +26,6 @@ import type {
   QuestionType,
   QuestionWithOptions,
   ReportKind,
-  ServiceLine,
   SurveyStatus,
   WebSettings,
   WidgetMode,
@@ -34,7 +33,6 @@ import type {
 
 export type ActionState = { error?: string | null; ok?: string | null };
 
-const MANAGERS = ["org_admin"] as const;
 const QUESTION_TYPES: QuestionType[] = [
   "texto_corto",
   "texto_largo",
@@ -46,19 +44,6 @@ const QUESTION_TYPES: QuestionType[] = [
   "si_no",
 ];
 const REPORT_KINDS: ReportKind[] = ["ejecutivo", "tecnico", "comunicacional", "comparativo"];
-const SERVICE_LINES: ServiceLine[] = [
-  "opinion_publica",
-  "tracking",
-  "monitor_gestion",
-  "inteligencia_territorial",
-  "banco_dirigentes",
-  "cualitativo",
-  "laboratorio_opinion",
-  "radar_conversacion",
-  "estudios_tematicos",
-  "flash",
-  "otro",
-];
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -90,7 +75,7 @@ async function requireManagedSurvey(surveyId: string): Promise<{
   survey: SurveyRow | null;
 }> {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     redirect("/acceso-denegado?motivo=rol");
   }
   const supabase = await createClient();
@@ -149,50 +134,12 @@ function logicProblems(questions: QuestionWithOptions[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Proyectos
-// ---------------------------------------------------------------------------
-
-export async function createProjectAction(
-  _prev: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
-
-  const name = String(formData.get("name") ?? "").trim();
-  const description = String(formData.get("description") ?? "").trim() || null;
-  const serviceLine = String(formData.get("service_line") ?? "opinion_publica") as ServiceLine;
-  const color = String(formData.get("color") ?? "").trim() || null;
-
-  if (name.length < 3) return { error: "El nombre del proyecto es demasiado corto." };
-  if (!SERVICE_LINES.includes(serviceLine)) return { error: "Línea de servicio inválida." };
-  if (color && !/^#[0-9a-f]{6}$/i.test(color)) {
-    return { error: "El color tiene que estar en formato #RRGGBB." };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase.from("projects").insert({
-    organization_id: organization.id,
-    name,
-    description,
-    service_line: serviceLine,
-    color,
-    created_by: profile.id,
-  });
-
-  if (error) return { error: `No se pudo crear el proyecto: ${error.message}` };
-
-  revalidatePath("/cliente/proyectos");
-  revalidatePath("/cliente/encuestas/nueva");
-  redirect("/cliente/proyectos");
-}
-
-// ---------------------------------------------------------------------------
 // Encuestas
 // ---------------------------------------------------------------------------
 
 export async function createSurveyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     return { error: "Solo la administración puede crear encuestas." };
   }
   const organization = await resolveClientOrganization(
@@ -323,56 +270,6 @@ export async function updateSurveyStatusAction(formData: FormData) {
   revalidatePath("/cliente");
   revalidatePath("/campo");
   flash(id, status === "activa" ? (survey.status === "borrador" ? "en-campo" : "reactivada") : status);
-}
-
-/**
- * El organismo no gestiona encuestadores (lo hace la administración central),
- * pero sí puede pedir equipo: le llega un aviso a cada super_admin con el link a
- * la asignación de esa encuesta ya elegida. Un pedido sin leer por encuesta.
- */
-export async function requestFieldTeamAction(formData: FormData) {
-  const id = String(formData.get("id") ?? "");
-  const note = String(formData.get("note") ?? "").trim().slice(0, 300);
-  const { viewer, supabase, survey } = await requireManagedSurvey(id);
-  if (!survey) return;
-  if (survey.status === "cerrada") flash(id, "error");
-
-  // Los perfiles de la administración central no los ve el organismo por RLS.
-  const admin = tryCreateAdminClient();
-  if (!admin) flash(id, "error");
-  const [{ data: admins }, { data: assignments }, { data: org }] = await Promise.all([
-    admin.from("profiles").select("id").eq("role", "super_admin").eq("is_active", true),
-    supabase.from("survey_assignments").select("quota").eq("survey_id", id),
-    supabase.from("organizations").select("name").eq("id", survey.organization_id).maybeSingle(),
-  ]);
-  if (!admins?.length) flash(id, "error");
-
-  const { data: requests } = await admin
-    .from("notifications")
-    .select("read_at, meta")
-    .eq("kind", "field_team_request")
-    .eq("user_id", admins[0]!.id);
-  const pending = (requests ?? []).some(
-    (n) => !n.read_at && (n.meta as { survey_id?: string } | null)?.survey_id === id,
-  );
-  if (pending) flash(id, "equipo-ya-pedido");
-
-  const covered = (assignments ?? []).reduce((sum, a) => sum + a.quota, 0);
-  const gap = Math.max(0, survey.target_responses - covered);
-  await admin.from("notifications").insert(
-    admins.map((a) => ({
-      user_id: a.id,
-      kind: "field_team_request",
-      title: `${org?.name ?? "Un organismo"} pide equipo de campo`,
-      body:
-        `«${survey.title}»: meta ${survey.target_responses}, cuotas asignadas ${covered}` +
-        (gap ? `, faltan ${gap}.` : ".") +
-        (note ? ` Nota: ${note}` : ""),
-      href: `/admin/encuestadores?org=${survey.organization_id}&encuesta=${id}#asignar`,
-      meta: { survey_id: id, requested_by: viewer.profile.id },
-    })),
-  );
-  flash(id, "equipo-pedido");
 }
 
 /** Extiende, cambia o quita la fecha de cierre. Sin fecha, la encuesta sigue abierta hasta cerrarla a mano. */
@@ -889,7 +786,7 @@ export async function createDirigenteAction(
   formData: FormData,
 ): Promise<ActionState> {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     return { error: "Solo la administración puede crear dirigentes." };
   }
   const organization = await resolveClientOrganization(
@@ -937,7 +834,8 @@ export async function createMedicionAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { organization, profile } = await requireOrganization([...MANAGERS]);
+  // El político solo mira: desde su panel nadie carga mediciones.
+  const { organization, profile } = await requireOrganization([]);
 
   const dirigenteId = String(formData.get("dirigente_id") ?? "");
   const projectId = String(formData.get("project_id") ?? "") || null;
@@ -996,7 +894,7 @@ export async function createMedicionAction(
 
 export async function generateReportAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const viewer = await requireClientViewer();
-  if (viewer.profile.role !== "org_admin" && !viewer.isCentralAdmin) {
+  if (!viewer.isCentralAdmin) {
     return { error: "Solo la administración puede generar informes." };
   }
   const organization = await resolveClientOrganization(viewer, String(formData.get("org") ?? "") || undefined);
@@ -1216,7 +1114,7 @@ export async function sendReportToPoliticosAction(
   formData: FormData,
 ): Promise<ActionState> {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     return { error: "Solo la administración puede enviar informes." };
   }
   const organization = await resolveClientOrganization(
@@ -1312,7 +1210,7 @@ export async function askSurveyAction(payload: {
 
 export async function deleteReportAction(formData: FormData) {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") return;
+  if (!viewer.isCentralAdmin) return;
   const organization = await resolveClientOrganization(
     viewer,
     String(formData.get("org") ?? "") || undefined,

@@ -71,10 +71,7 @@ export function UserForm({
               }
             }}
           >
-            <optgroup label="Político">
-              <option value="org_admin">Político · edita</option>
-              <option value="politico">Político · solo mira</option>
-            </optgroup>
+            <option value="politico">Político</option>
             <option value="surveyor">Encuestador</option>
             <option value="super_admin">Central</option>
           </Select>

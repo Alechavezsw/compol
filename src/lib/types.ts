@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 /** Tres roles de producto: Central (super_admin), Político y Encuestador (surveyor).
- *  El político edita (org_admin) o solo mira (politico). org_analyst queda por compatibilidad (= solo mira). */
+ *  El político solo mira. org_admin y org_analyst quedan por compatibilidad y se comportan como político. */
 export type UserRole = "super_admin" | "org_admin" | "org_analyst" | "politico" | "surveyor";
 export type OrgType = "gobierno" | "institucion" | "ong" | "privado";
 export type OrgStatus = "activa" | "suspendida" | "prueba";
@@ -523,17 +523,17 @@ export type Database = {
 
 export const ROLE_LABEL: Record<UserRole, string> = {
   super_admin: "Central",
-  org_admin: "Político · edita",
-  org_analyst: "Político · solo mira",
-  politico: "Político · solo mira",
+  org_admin: "Político",
+  org_analyst: "Político",
+  politico: "Político",
   surveyor: "Encuestador",
 };
 
 /** Roles del panel del organismo (lectura o gestión). */
 export const CLIENT_ROLES: UserRole[] = ["org_admin", "org_analyst", "politico"];
 
-/** Roles de solo lectura en el panel del organismo. */
-export const CLIENT_READ_ROLES: UserRole[] = ["politico", "org_analyst"];
+/** Roles de solo lectura en el panel del organismo: todos los del político. */
+export const CLIENT_READ_ROLES: UserRole[] = ["politico", "org_analyst", "org_admin"];
 
 export const SURVEY_STATUS_LABEL: Record<SurveyStatus, string> = {
   borrador: "Borrador",

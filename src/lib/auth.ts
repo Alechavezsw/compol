@@ -139,11 +139,12 @@ export async function requireClientViewer(roles: UserRole[] = CLIENT_ROLES): Pro
   return { ...session, organization: session.organization, isCentralAdmin: false };
 }
 
+/** Solo la central arma encuestas, asigna encuestadores y genera informes. */
 export function canManage(role: UserRole) {
-  return role === "super_admin" || role === "org_admin";
+  return role === "super_admin";
 }
 
-/** Político (y analista legacy): ve el panel del cliente sin mutar. */
+/** El político (cualquiera de sus roles en la base) solo mira: informes y encuestas en vivo. */
 export function isClientReadOnly(role: UserRole) {
   return CLIENT_READ_ROLES.includes(role);
 }

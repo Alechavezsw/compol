@@ -1,16 +1,9 @@
 import type { Metadata } from "next";
 import { AppShell } from "@/components/app-shell";
 import { SubNav } from "@/components/sub-nav";
-import {
-  NAV_CENTRAL,
-  NAV_POLITICO,
-  NAV_POLITICO_LECTURA,
-  SUBNAV_CENTRAL,
-  SUBNAV_POLITICO,
-  SUBNAV_POLITICO_EDITA,
-} from "@/lib/nav";
+import { NAV_CENTRAL, NAV_POLITICO, SUBNAV_CENTRAL } from "@/lib/nav";
 import { NotificationsSlot } from "@/components/notifications-slot";
-import { isClientReadOnly, requireClientViewer, requireProfile } from "@/lib/auth";
+import { requireClientViewer, requireProfile } from "@/lib/auth";
 import { CLIENT_ROLES } from "@/lib/types";
 import { isDemoMode } from "@/lib/demo/mode";
 import { DemoBanner } from "@/components/demo-banner";
@@ -47,14 +40,13 @@ export default async function ClienteLayout({ children }: { children: React.Reac
 
   const viewer = await requireClientViewer([...CLIENT_ROLES]);
   const { profile, organization } = viewer;
-  const readOnly = isClientReadOnly(profile.role);
 
   return (
     <AppShell
-      nav={readOnly ? NAV_POLITICO_LECTURA : NAV_POLITICO}
+      nav={NAV_POLITICO}
       banner={isDemoMode() ? <DemoBanner /> : null}
-      areaLabel={readOnly ? "Político · solo mira" : "Político"}
-      orgName={organization?.name ?? (readOnly ? "Lectura personal" : null)}
+      areaLabel="Político"
+      orgName={organization?.name ?? "Lectura personal"}
       headerExtra={<NotificationsSlot userId={profile.id} />}
       user={{
         name: profile.full_name || "Usuario",
@@ -63,7 +55,6 @@ export default async function ClienteLayout({ children }: { children: React.Reac
         avatarUrl: profile.avatar_url,
       }}
     >
-      <SubNav groups={readOnly ? SUBNAV_POLITICO : SUBNAV_POLITICO_EDITA} />
       {children}
     </AppShell>
   );

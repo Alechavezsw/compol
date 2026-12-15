@@ -222,7 +222,7 @@ export default async function ResultadosPage({
                 CSV
               </a>
             ) : null}
-            {(profile.role === "org_admin" || isCentralAdmin) && hasAnyData ? (
+            {isCentralAdmin && hasAnyData ? (
               <ButtonLink
                 href={`/cliente/informes?encuesta=${id}${isCentralAdmin ? `&org=${data.survey.organization_id}` : ""}`}
               >

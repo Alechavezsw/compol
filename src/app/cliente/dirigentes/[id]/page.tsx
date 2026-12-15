@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Ficha de dirigente" };
 
 export default async function DirigentePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { organization, profile } = await requireOrganization(["org_admin", "org_analyst", "politico"]);
+  const { organization } = await requireOrganization(["org_admin", "org_analyst", "politico"]);
   const supabase = await createClient();
 
   const { data: dirigenteData } = await supabase
@@ -37,7 +37,8 @@ export default async function DirigentePage({ params }: { params: Promise<{ id: 
   const mediciones = (medicionesData ?? []) as DirigenteMedicion[];
   const projectName = new Map((projectsData ?? []).map((p) => [p.id, p.name]));
 
-  const canManage = profile.role === "org_admin";
+  // Las mediciones las carga la central; el político solo las mira.
+  const canManage = false;
   const latest = mediciones[0];
 
   return (

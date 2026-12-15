@@ -9,7 +9,7 @@ import { safeInternalPath } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Nuevo usuario" };
 
-const ROLES: UserRole[] = ["org_admin", "politico", "surveyor", "super_admin", "org_analyst"];
+const ROLES: UserRole[] = ["politico", "surveyor", "super_admin"];
 
 export default async function NuevoUsuarioPage({
   searchParams,

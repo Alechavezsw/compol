@@ -16,7 +16,7 @@ async function requireRadarWriter(formData?: FormData): Promise<
   { organization: Organization; profile: Profile; error?: undefined } | { error: string; organization?: undefined; profile?: undefined }
 > {
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     return { error: "Solo la administración puede cargar el radar." };
   }
   const organization = await resolveClientOrganization(

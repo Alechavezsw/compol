@@ -254,11 +254,6 @@ export default async function ClienteDashboard({
             </Suspense>
           </div>
           <div className="flex flex-wrap gap-2">
-            {profile.role === "org_admin" ? (
-              <ButtonLink href="/cliente/encuestas/nueva" className="h-12 bg-cyan-300 text-slate-950 hover:bg-cyan-200">
-                Nueva encuesta
-              </ButtonLink>
-            ) : null}
             <ButtonLink
               href="/cliente/electoral"
               variant="outline"
@@ -542,8 +537,8 @@ async function DashboardBody({ role }: { role: UserRole }) {
               <EmptyState
                 icon={<ClipboardList className="size-5" />}
                 title="Todavía no hay encuestas"
-                description="Creá tu primer cuestionario y salí a campo o publicalo en la web."
-                action={role === "org_admin" ? <ButtonLink href="/cliente/encuestas/nueva">Crear encuesta</ButtonLink> : null}
+                description="Cuando la central arme una encuesta, la vas a ver acá con su avance en vivo."
+                action={null}
               />
             ) : (
               <div className="grid gap-3 md:grid-cols-2">

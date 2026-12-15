@@ -18,7 +18,7 @@ export default async function NuevaEncuestaPage({
 }) {
   const { org, volver } = await searchParams;
   const viewer = await requireClientViewer();
-  if (!viewer.isCentralAdmin && viewer.profile.role !== "org_admin") {
+  if (!viewer.isCentralAdmin) {
     redirect(homePathFor(viewer.profile.role));
   }
   const organization = await resolveClientOrganization(viewer, org);

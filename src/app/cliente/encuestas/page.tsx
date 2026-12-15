@@ -37,7 +37,7 @@ export default async function EncuestasPage() {
   const viewer = await requireClientViewer(["org_admin", "org_analyst", "politico"]);
   const { organization, profile, isCentralAdmin } = viewer;
   const supabase = await createClient();
-  const canManage = profile.role === "org_admin" || isCentralAdmin;
+  const canManage = isCentralAdmin;
 
   let surveyRows: Survey[] | null = null;
   let responseRows: { survey_id: string }[] = [];

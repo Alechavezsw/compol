@@ -36,9 +36,9 @@ import {
 
 const ROLE_CHART_LABEL: Record<UserRole, string> = {
   super_admin: "Central",
-  org_admin: "Político · edita",
-  org_analyst: "Político · solo mira",
-  politico: "Político · solo mira",
+  org_admin: "Político",
+  org_analyst: "Político",
+  politico: "Político",
   surveyor: "Campo",
 };
 

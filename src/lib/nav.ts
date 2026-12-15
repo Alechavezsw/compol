@@ -4,7 +4,7 @@ import type { SubNavGroup } from "@/components/sub-nav";
 /**
  * Menús de la app, en un solo lugar.
  *
- * Tres roles: la central, el político (que edita o solo mira) y el encuestador.
+ * Tres roles: la central (arma todo), el político (solo mira) y el encuestador.
  * Cada entrada del menú junta pantallas que van juntas; adentro, una fila de
  * pestañas (SubNav) lleva de una a otra.
  */
@@ -22,17 +22,12 @@ export const NAV_CENTRAL: NavItem[] = [
   { href: "/admin/facturacion", label: "Administración", icon: "billing", match: ["/admin/contabilidad"] },
 ];
 
-/** Político que edita: 5 entradas. */
+/** Político: solo mira. Informes y cómo van sus encuestas en vivo. */
 export const NAV_POLITICO: NavItem[] = [
   { href: "/cliente", label: "Inicio", icon: "dashboard", exact: true },
-  { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys", match: ["/cliente/proyectos"] },
+  { href: "/cliente/encuestas", label: "Encuestas", icon: "surveys" },
   { href: "/cliente/informes", label: "Informes", icon: "ai" },
-  { href: "/cliente/electoral", label: "Contexto", icon: "electoral", match: CONTEXTO_PATHS },
-  { href: "/cliente/equipo", label: "Equipo", icon: "users" },
 ];
-
-/** Político que solo mira: lo mismo sin Equipo. */
-export const NAV_POLITICO_LECTURA: NavItem[] = NAV_POLITICO.filter((item) => item.href !== "/cliente/equipo");
 
 const CONTEXTO: SubNavGroup = {
   label: "Contexto",
@@ -70,18 +65,4 @@ export const SUBNAV_CENTRAL: SubNavGroup[] = [
       { href: "/admin/contabilidad", label: "Contabilidad" },
     ],
   },
-];
-
-/** Pestañas dentro del panel del político. */
-export const SUBNAV_POLITICO: SubNavGroup[] = [CONTEXTO];
-
-export const SUBNAV_POLITICO_EDITA: SubNavGroup[] = [
-  {
-    label: "Encuestas",
-    items: [
-      { href: "/cliente/encuestas", label: "Encuestas" },
-      { href: "/cliente/proyectos", label: "Líneas de trabajo" },
-    ],
-  },
-  CONTEXTO,
 ];
