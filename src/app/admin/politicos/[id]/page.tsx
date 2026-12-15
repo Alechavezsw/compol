@@ -203,13 +203,12 @@ export default async function PoliticoPerfilPage({
   const published = focus ? PUBLISHED.includes(focus.status) : false;
   let suggested = 1;
   if (orgId) suggested = 2;
-  if (orgId && projects.length) suggested = 3;
-  if (orgId && projects.length && hasQuestions) suggested = 4;
-  if (orgId && projects.length && published) suggested = 5;
+  if (orgId && hasQuestions) suggested = 3;
+  if (orgId && published) suggested = 4;
   const requested = Number(query.paso);
   // Los informes (radar, enviar uno listo, encuesta con casos) se pueden hacer desde el perfil
   // apenas hay espacio: no hace falta esperar a que la encuesta salga a campo.
-  const reachable = (n: number) => n >= 1 && (n <= suggested || (n === 5 && Boolean(orgId)));
+  const reachable = (n: number) => n >= 1 && (n <= suggested || (n === 4 && Boolean(orgId)));
   const open = reachable(requested) ? requested : suggested;
 
   type SharedRow = {
@@ -303,7 +302,7 @@ export default async function PoliticoPerfilPage({
               <p>Producís acá, de a un paso. Él lo ve en solo lectura y recibe aviso cuando le llega un informe.</p>
             </div>
             {orgId ? (
-              <ButtonLink href={`/admin/politicos/${politico.id}?paso=5#lectura`} className="self-start lg:self-end">
+              <ButtonLink href={`/admin/politicos/${politico.id}?paso=4#lectura`} className="self-start lg:self-end">
                 <Sparkles />
                 Generar informe para este perfil
               </ButtonLink>

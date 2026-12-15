@@ -77,6 +77,8 @@ export type NavItem = {
   exact?: boolean;
   /** Agrupa ítems bajo un encabezado en el menú lateral. */
   section?: string;
+  /** Otras rutas que también marcan este ítem como activo (pantallas agrupadas bajo él). */
+  match?: string[];
 };
 
 export type ShellUser = {
@@ -136,7 +138,9 @@ export function AppShell({
 
   const isActive = (item: NavItem) => {
     const current = pendingHref ?? pathname;
-    return item.exact ? current === item.href : current === item.href || current.startsWith(`${item.href}/`);
+    const under = (href: string) => current === href || current.startsWith(`${href}/`);
+    if (item.exact) return current === item.href;
+    return under(item.href) || (item.match ?? []).some(under);
   };
 
   const sidebar = (

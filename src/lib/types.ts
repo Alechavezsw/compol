@@ -3,8 +3,8 @@
 // Espejo de supabase/migrations/*.sql
 // ---------------------------------------------------------------------------
 
-/** Roles de producto: Administrador (org_admin), Político (politico), Encuestador (surveyor).
- *  super_admin = administración central Compol. org_analyst queda por compatibilidad (= lectura). */
+/** Tres roles de producto: Central (super_admin), Político y Encuestador (surveyor).
+ *  El político edita (org_admin) o solo mira (politico). org_analyst queda por compatibilidad (= solo mira). */
 export type UserRole = "super_admin" | "org_admin" | "org_analyst" | "politico" | "surveyor";
 export type OrgType = "gobierno" | "institucion" | "ong" | "privado";
 export type OrgStatus = "activa" | "suspendida" | "prueba";
@@ -522,10 +522,10 @@ export type Database = {
 // --- Etiquetas legibles ------------------------------------------------------
 
 export const ROLE_LABEL: Record<UserRole, string> = {
-  super_admin: "Administración central",
-  org_admin: "Administrador",
-  org_analyst: "Político",
-  politico: "Político",
+  super_admin: "Central",
+  org_admin: "Político · edita",
+  org_analyst: "Político · solo mira",
+  politico: "Político · solo mira",
   surveyor: "Encuestador",
 };
 

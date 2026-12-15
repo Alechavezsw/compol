@@ -181,11 +181,11 @@ export default async function EncuestaDetallePage({
   ];
   const blocking = checklist.filter((c) => !c.ok && !("soft" in c && c.soft)).length;
 
-  // Pasos para armarla, en el orden en que se hace. El primero sin hacer es el "actual".
+  // Tres pasos, en el orden en que se hace. La ficha se completa al crearla y se edita al pie.
+  // El primero sin hacer es el "actual".
   const rawSteps = [
-    { href: "#ficha", label: "Ficha", ok: true, detail: `Meta ${formatNumber(survey.target_responses)} · ${survey.geography ?? "sin ámbito"}` },
-    { href: "#cuestionario", label: "Cuestionario", ok: questions.length > 0 && !brokenLogic && !missingOptions, detail: questions.length ? plural(questions.length, "pregunta", "preguntas") : "Cargá las preguntas" },
-    { href: "#canal", label: "Cómo se responde", ok: hasChannel, detail: hasChannel ? `Por ${channelDetail}` : "Canal web o equipo de campo" },
+    { href: "#cuestionario", label: "Preguntas", ok: questions.length > 0 && !brokenLogic && !missingOptions, detail: questions.length ? plural(questions.length, "pregunta", "preguntas") : "Cargá las preguntas" },
+    { href: "#canal", label: "Quién responde", ok: hasChannel, detail: hasChannel ? `Por ${channelDetail}` : "Canal web o equipo de campo" },
     { href: "#estado", label: "Salir a campo", ok: survey.status !== "borrador", detail: survey.status === "borrador" ? (blocking ? "Falta completar lo anterior" : "Listo para salir") : "Ya salió" },
   ];
   const firstPending = rawSteps.findIndex((st) => !st.ok);
@@ -238,6 +238,16 @@ export default async function EncuestaDetallePage({
         }
       />
 
+      {canManage ? (
+        <p className="-mt-2 text-sm text-[var(--muted)]">
+          Meta {formatNumber(survey.target_responses)} casos · {survey.geography ?? "sin ámbito"} · cierre{" "}
+          {survey.ends_at ? formatDate(survey.ends_at) : "sin definir"} ·{" "}
+          <a href="#ficha" className="font-medium text-[var(--primary)] hover:underline">
+            Editar ficha
+          </a>
+        </p>
+      ) : null}
+
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       {expired ? (
         <Notice tone="danger">
@@ -247,7 +257,7 @@ export default async function EncuestaDetallePage({
       ) : null}
 
       {canManage ? (
-        <nav aria-label="Pasos para armar la encuesta" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <nav aria-label="Pasos para armar la encuesta" className="grid gap-2 sm:grid-cols-3">
           {steps.map((step, i) => (
             <a
               key={step.href}
@@ -696,9 +706,9 @@ export default async function EncuestaDetallePage({
         <Card id="ficha" className="scroll-mt-6">
           <CardHeader>
             <div>
-              <CardTitle>Ficha del operativo</CardTitle>
+              <CardTitle>Ficha</CardTitle>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                Título, objetivo, ámbito, meta y metodología. Lo que cargaste al crearla; cambialo cuando haga falta.
+                Lo que cargaste al crearla: título, objetivo, ámbito, meta y metodología. Cambialo cuando haga falta.
               </p>
             </div>
           </CardHeader>

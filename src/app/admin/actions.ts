@@ -13,7 +13,7 @@ import { isIncidenceScope, normalizeIncidenceDepartments } from "@/lib/incidence
 import { pickOrgBrandColor } from "@/lib/org-visual";
 import { loadQuestions } from "@/lib/questions";
 import { safeInternalPath, slugify } from "@/lib/utils";
-import { SERVICE_LINE_LABEL, type InvoiceStatus, type OrgStatus, type OrgType, type ServiceLine, type UserRole } from "@/lib/types";
+import { type InvoiceStatus, type OrgStatus, type OrgType, type UserRole } from "@/lib/types";
 
 export type ActionState = { error?: string | null; ok?: string | null };
 
@@ -326,48 +326,7 @@ export async function provisionPoliticoWorkspaceAction(
   revalidatePath(`/admin/politicos/${id}`);
   revalidatePath("/admin/organizaciones");
   revalidatePath("/admin/usuarios");
-  return { ok: "Espacio listo. El siguiente paso es el proyecto." };
-}
-
-/** Proyecto del espacio del político. Se queda en la guía, sin ir a /cliente/proyectos. */
-export async function createPoliticoProjectAction(
-  _prev: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const { profile } = await requireRole(["super_admin"]);
-  const politicoId = String(formData.get("politico_id") ?? "");
-  const name = String(formData.get("name") ?? "").trim();
-  const description = String(formData.get("description") ?? "").trim() || null;
-  const serviceLine = String(formData.get("service_line") ?? "opinion_publica") as ServiceLine;
-
-  if (!politicoId) return { error: "Falta el político." };
-  if (name.length < 3) return { error: "El nombre del proyecto es demasiado corto." };
-  if (!Object.prototype.hasOwnProperty.call(SERVICE_LINE_LABEL, serviceLine)) {
-    return { error: "Línea de servicio inválida." };
-  }
-
-  const supabase = await createClient();
-  const { data: politico } = await supabase
-    .from("profiles")
-    .select("id, role, organization_id")
-    .eq("id", politicoId)
-    .maybeSingle();
-  if (!politico || politico.role !== "politico") return { error: "No se encontró el político." };
-  if (!politico.organization_id) return { error: "Primero armá el espacio de trabajo." };
-
-  const { error } = await supabase.from("projects").insert({
-    organization_id: politico.organization_id,
-    name,
-    description,
-    service_line: serviceLine,
-    created_by: profile.id,
-  });
-  if (error) return { error: `No se pudo crear el proyecto: ${error.message}` };
-
-  revalidatePath("/cliente/proyectos");
-  revalidatePath("/cliente/encuestas/nueva");
-  revalidatePath(`/admin/politicos/${politicoId}`);
-  return { ok: `Proyecto «${name}» listo. El siguiente paso es la encuesta.` };
+  return { ok: "Espacio listo. El siguiente paso es la encuesta." };
 }
 
 /** Publica la encuesta desde la guía, sin salir del perfil del político. */

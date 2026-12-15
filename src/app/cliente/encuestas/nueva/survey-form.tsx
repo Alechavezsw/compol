@@ -53,9 +53,9 @@ export function SurveyForm({
       </Field>
 
       {projects.length ? (
-        <Field label="Proyecto" hint="Agrupa esta encuesta con otras olas de la misma línea de servicio.">
+        <Field label="Línea de trabajo (opcional)" hint="Una etiqueta para agruparla con otras encuestas. Las olas se agrupan solas.">
           <Select name="project_id" required={requireProject} defaultValue={requireProject ? projects[0]?.id ?? "" : ""}>
-            {requireProject ? null : <option value="">Sin proyecto</option>}
+            {requireProject ? null : <option value="">Sin línea</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

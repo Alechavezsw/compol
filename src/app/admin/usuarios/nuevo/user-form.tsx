@@ -71,10 +71,12 @@ export function UserForm({
               }
             }}
           >
-            <option value="org_admin">Administrador</option>
-            <option value="politico">Político (solo lectura)</option>
+            <optgroup label="Político">
+              <option value="org_admin">Político · edita</option>
+              <option value="politico">Político · solo mira</option>
+            </optgroup>
             <option value="surveyor">Encuestador</option>
-            <option value="super_admin">Administración central</option>
+            <option value="super_admin">Central</option>
           </Select>
         </Field>
 
@@ -82,7 +84,7 @@ export function UserForm({
           label="Organización"
           hint={
             centralAdmin
-              ? "La administración central no pertenece a un cliente."
+              ? "La central no pertenece a ningún político."
               : "Opcional. Podés asignarla después desde el listado."
           }
         >

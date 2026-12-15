@@ -58,9 +58,9 @@ export function SurveyDetailsEditor({
       </div>
 
       {projects.length ? (
-        <Field label="Proyecto">
+        <Field label="Línea de trabajo (opcional)">
           <Select name="project_id" defaultValue={survey.project_id ?? ""}>
-            <option value="">Sin proyecto</option>
+            <option value="">Sin línea</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

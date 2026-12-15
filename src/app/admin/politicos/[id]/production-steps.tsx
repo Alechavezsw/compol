@@ -32,7 +32,6 @@ import { formatDate, formatNumber } from "@/lib/utils";
 import {
   QUESTION_TYPE_LABEL,
   REPORT_KIND_LABEL,
-  SERVICE_LINE_LABEL,
   type AiReport,
   type QuestionType,
   type ServiceLine,
@@ -41,17 +40,15 @@ import {
 import { AssignOrgForm } from "../assign-org-form";
 import { ProvisionWorkspaceForm } from "./provision-workspace-form";
 import { ResetPasswordForm } from "./reset-password-form";
-import { ProjectStepForm } from "./project-step-form";
 import { PublishSurveyButton } from "./publish-survey-button";
 import { RadarReportForm } from "@/app/cliente/informes/radar-report-form";
 import { SendReportForm, type ReadyReportOption } from "./send-report-form";
 
 const STEPS = [
-  { n: 1, title: "Espacio", detail: "Organización de trabajo" },
-  { n: 2, title: "Proyecto", detail: "Línea de servicio" },
-  { n: 3, title: "Encuesta", detail: "Ficha y preguntas" },
-  { n: 4, title: "Campo", detail: "Encuestadores y publicar" },
-  { n: 5, title: "Lectura", detail: "Informes y el resto" },
+  { n: 1, title: "Espacio", detail: "Dónde trabaja el político" },
+  { n: 2, title: "Encuesta", detail: "Ficha y preguntas" },
+  { n: 3, title: "Campo", detail: "Encuestadores y publicar" },
+  { n: 4, title: "Lectura", detail: "Informes y el resto" },
 ] as const;
 
 export type GuideProject = {
@@ -143,7 +140,7 @@ export function ProductionSteps({
   economicFocus: string;
   estimateFocus: string;
 }) {
-  const returnTo = `/admin/politicos/${politicoId}?paso=3`;
+  const returnTo = `/admin/politicos/${politicoId}?paso=2`;
   const projectName = focus ? projects.find((p) => p.id === focus.project_id)?.name : null;
   const activeSurveyors = surveyors.filter((s) => s.is_active);
   const quotaSum = assignments.reduce((sum, row) => sum + row.quota, 0);
@@ -157,14 +154,14 @@ export function ProductionSteps({
           Producción, un paso por vez
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-[var(--muted)]">
-          Espacio, proyecto, encuesta, campo y recién ahí informes. El paso siguiente se abre cuando este queda listo.
-          {suggested < 5 ? ` Ahora corresponde el paso ${suggested}: ${STEPS[suggested - 1].title.toLowerCase()}.` : " La encuesta ya está en campo: el trabajo es la lectura."}
+          Espacio, encuesta, campo y recién ahí informes. El paso siguiente se abre cuando este queda listo.
+          {suggested < 4 ? ` Ahora corresponde el paso ${suggested}: ${STEPS[suggested - 1].title.toLowerCase()}.` : " La encuesta ya está en campo: el trabajo es la lectura."}
         </p>
       </div>
 
-      <ol className="grid gap-2 sm:grid-cols-5">
+      <ol className="grid gap-2 sm:grid-cols-4">
         {STEPS.map((step) => {
-          const locked = step.n > suggested && !(step.n === 5 && orgId);
+          const locked = step.n > suggested && !(step.n === 4 && orgId);
           const current = step.n === open;
           const done = step.n < suggested;
           const className = [
@@ -225,10 +222,6 @@ export function ProductionSteps({
         ) : null}
 
         {open === 2 && orgId ? (
-          <StepProject politicoId={politicoId} orgName={orgName} projects={projects} />
-        ) : null}
-
-        {open === 3 && orgId ? (
           <StepSurvey
             politicoId={politicoId}
             orgId={orgId}
@@ -243,7 +236,7 @@ export function ProductionSteps({
           />
         ) : null}
 
-        {open === 4 && orgId && focus ? (
+        {open === 3 && orgId && focus ? (
           <StepField
             politicoId={politicoId}
             orgId={orgId}
@@ -256,9 +249,9 @@ export function ProductionSteps({
           />
         ) : null}
 
-        {open === 5 && orgId ? (
+        {open === 4 && orgId ? (
           <StepReading
-            early={suggested < 5}
+            early={suggested < 4}
             politicoId={politicoId}
             orgId={orgId}
             orgName={orgName}
@@ -299,17 +292,17 @@ function StepWorkspace({
       <StepLead
         kicker="Paso 1"
         title="Armar el espacio de trabajo"
-        body="El espacio es la organización donde viven proyectos, encuestas, encuestadores e informes. El político no carga nada: entra a leer lo que vos produzcas acá. Si el gabinete ya existe en Compol, vinculalo. Si no, crealo con el nombre con el que lo van a reconocer."
+        body="El espacio es donde viven las encuestas, los encuestadores y los informes del político. El político no carga nada: entra a leer lo que vos produzcas acá. Si el gabinete ya existe en Compol, vinculalo. Si no, crealo con el nombre con el que lo van a reconocer."
       />
       {orgId ? (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-4">
           <p className="text-sm font-medium text-[var(--foreground)]">Espacio listo: {orgName}</p>
           <p className="mt-1 text-sm text-[var(--muted)]">
             {region ? `${region}. ` : ""}
-            Los pasos que siguen cuelgan de esta organización.
+            Lo que sigue queda guardado acá.
           </p>
           <Link href={guideHref(politicoId, 2)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline">
-            Seguir con el proyecto
+            Seguir con la encuesta
             <ArrowRight className="size-3.5" />
           </Link>
         </div>
@@ -334,49 +327,6 @@ function StepWorkspace({
         </p>
         <ResetPasswordForm politicoId={politicoId} />
       </div>
-    </div>
-  );
-}
-
-function StepProject({
-  politicoId,
-  orgName,
-  projects,
-}: {
-  politicoId: string;
-  orgName: string | null;
-  projects: GuideProject[];
-}) {
-  return (
-    <div className="space-y-6">
-      <StepLead
-        kicker="Paso 2"
-        title="Crear el proyecto"
-        body={`El espacio${orgName ? ` ${orgName}` : ""} ya está. Un proyecto agrupa las encuestas de una misma línea: una serie de opinión, un tracking, un radar. La encuesta del paso siguiente tiene que pertenecer a un proyecto, así las olas no quedan sueltas.`}
-      />
-      {projects.length ? (
-        <ul className="space-y-2">
-          {projects.map((project) => (
-            <li key={project.id} className="rounded-2xl border border-[var(--border)] px-4 py-3">
-              <p className="font-medium text-[var(--foreground)]">{project.name}</p>
-              <p className="mt-0.5 text-xs text-[var(--muted)]">{SERVICE_LINE_LABEL[project.service_line]}</p>
-              {project.description ? <p className="mt-1 text-sm text-[var(--muted)]">{project.description}</p> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div>
-        <h3 className="mb-3 text-sm font-semibold text-[var(--foreground)]">
-          {projects.length ? "Otro proyecto" : "Datos del proyecto"}
-        </h3>
-        <ProjectStepForm politicoId={politicoId} />
-      </div>
-      {projects.length ? (
-        <Link href={guideHref(politicoId, 3)} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline">
-          Seguir con la encuesta
-          <ArrowRight className="size-3.5" />
-        </Link>
-      ) : null}
     </div>
   );
 }
@@ -408,7 +358,7 @@ function StepSurvey({
   return (
     <div className="space-y-8">
       <StepLead
-        kicker="Paso 3"
+        kicker="Paso 2"
         title="Armar la encuesta"
         body={
           showForm
@@ -423,7 +373,6 @@ function StepSurvey({
           projects={projects.map((p) => ({ id: p.id, name: p.name }))}
           organizationId={orgId}
           returnTo={returnTo}
-          requireProject
         />
       ) : null}
 
@@ -446,7 +395,7 @@ function StepSurvey({
               {surveys.map((survey) => (
                 <Link
                   key={survey.id}
-                  href={guideHref(politicoId, 3, { encuesta: survey.id })}
+                  href={guideHref(politicoId, 2, { encuesta: survey.id })}
                   className={`rounded-full border px-3 py-1 text-xs font-medium ${
                     survey.id === focus.id
                       ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--foreground)]"
@@ -481,12 +430,12 @@ function StepSurvey({
             sources={sources}
             nextPosition={questions.length + 1}
             wide
-            returnTo={guideHref(politicoId, 3, { encuesta: focus.id })}
+            returnTo={guideHref(politicoId, 2, { encuesta: focus.id })}
           />
 
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-5">
             {questions.length ? (
-              <ButtonLink href={guideHref(politicoId, 4, { encuesta: focus.id })}>
+              <ButtonLink href={guideHref(politicoId, 3, { encuesta: focus.id })}>
                 Seguir con encuestadores
                 <ArrowRight />
               </ButtonLink>
@@ -496,7 +445,7 @@ function StepSurvey({
             <Link href={`/cliente/encuestas/${focus.id}`} className="text-sm font-medium text-[var(--primary)] hover:underline">
               Abrir la ficha completa
             </Link>
-            <Link href={guideHref(politicoId, 3, { nueva: true })} className="text-sm text-[var(--muted)] hover:text-[var(--foreground)]">
+            <Link href={guideHref(politicoId, 2, { nueva: true })} className="text-sm text-[var(--muted)] hover:text-[var(--foreground)]">
               Crear otra encuesta
             </Link>
           </div>
@@ -529,7 +478,7 @@ function StepField({
   const blocked = published
     ? null
     : questions < 1
-      ? "Volvé al paso 3 y agregá al menos una pregunta."
+      ? "Volvé al paso 2 y agregá al menos una pregunta."
       : !focus.web_enabled && assignments.length === 0
         ? "Esta encuesta se responde en campo: asigná al menos un encuestador con zona y cuota."
         : null;
@@ -537,7 +486,7 @@ function StepField({
   return (
     <div className="space-y-6">
       <StepLead
-        kicker="Paso 4"
+        kicker="Paso 3"
         title="Elegir encuestadores y publicar"
         body={`«${focus.title}» tiene ${questions === 1 ? "1 pregunta" : `${questions} preguntas`}. Asigná quién sale a campo, con zona y cantidad de casos. Publicar la pasa a activa: el político empieza a ver resultados y el equipo la recibe en el celular.`}
       />
@@ -571,7 +520,7 @@ function StepField({
         <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-4 text-sm text-[var(--muted)]">
           <p>Este espacio no tiene encuestadores activos.</p>
           <ButtonLink
-            href={`/admin/usuarios/nuevo?rol=surveyor&org=${orgId}&volver=${encodeURIComponent(guideHref(politicoId, 4, { encuesta: focus.id }))}`}
+            href={`/admin/usuarios/nuevo?rol=surveyor&org=${orgId}&volver=${encodeURIComponent(guideHref(politicoId, 3, { encuesta: focus.id }))}`}
             variant="outline"
             className="mt-3"
           >
@@ -585,7 +534,7 @@ function StepField({
         {published ? (
           <div className="space-y-3">
             <p className="text-sm text-[var(--foreground)]">Ya está publicada. El siguiente paso es elaborar la lectura.</p>
-            <ButtonLink href={guideHref(politicoId, 5, { encuesta: focus.id })}>
+            <ButtonLink href={guideHref(politicoId, 4, { encuesta: focus.id })}>
               Seguir con informes
               <ArrowRight />
             </ButtonLink>
@@ -634,7 +583,7 @@ function StepReading({
   return (
     <div id="lectura" className="scroll-mt-6 space-y-8">
       <StepLead
-        kicker="Paso 5"
+        kicker="Paso 4"
         title="Informes y el resto de la lectura"
         body={
           early
@@ -644,7 +593,7 @@ function StepReading({
       />
 
       {focusId ? (
-        <Link href={guideHref(politicoId, 3, { nueva: true })} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline">
+        <Link href={guideHref(politicoId, 2, { nueva: true })} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline">
           <Plus className="size-3.5" />
           Nueva encuesta en este espacio
         </Link>
@@ -656,7 +605,7 @@ function StepReading({
             surveys={reportSurveys}
             writer={writer}
             organizationId={orgId}
-            returnTo={`/admin/politicos/${politicoId}?paso=5`}
+            returnTo={`/admin/politicos/${politicoId}?paso=4`}
             defaultPoliticoId={politicoId}
             compact
             submitLabel="Generar y enviar"
@@ -670,7 +619,7 @@ function StepReading({
             surveys={reportSurveys}
             writer={writer}
             organizationId={orgId}
-            returnTo={`/admin/politicos/${politicoId}?paso=5`}
+            returnTo={`/admin/politicos/${politicoId}?paso=4`}
             defaultPoliticoId={politicoId}
             defaultKind="comparativo"
             defaultAudience="Lectura política · escenarios"
@@ -688,7 +637,7 @@ function StepReading({
             surveys={reportSurveys}
             writer={writer}
             organizationId={orgId}
-            returnTo={`/admin/politicos/${politicoId}?paso=5`}
+            returnTo={`/admin/politicos/${politicoId}?paso=4`}
             defaultPoliticoId={politicoId}
             defaultKind="ejecutivo"
             defaultAudience="Gabinete económico y político"
@@ -710,13 +659,13 @@ function StepReading({
           <p className="mb-3 text-sm text-[var(--muted)]">{formatNumber(postsCount)} notas clasificadas en este espacio.</p>
           <ImportPanel organizationId={orgId} />
           <div className="mt-4 border-t border-[var(--border)] pt-4">
-            <RadarReportForm organizationId={orgId} returnTo={`/admin/politicos/${politicoId}?paso=5`} politicoId={politicoId} />
+            <RadarReportForm organizationId={orgId} returnTo={`/admin/politicos/${politicoId}?paso=4`} politicoId={politicoId} />
           </div>
         </Block>
         <Block title="Dirigentes" icon={<IdCard className="size-4 text-[var(--primary)]" />}>
           <p className="mb-3 text-sm text-[var(--muted)]">{formatNumber(dirigentesCount)} fichas en el banco de imagen.</p>
           <div className="flex flex-wrap gap-2">
-            <ButtonLink href={`/cliente/dirigentes/nuevo?org=${orgId}&volver=${encodeURIComponent(`/admin/politicos/${politicoId}?paso=5`)}`}>
+            <ButtonLink href={`/cliente/dirigentes/nuevo?org=${orgId}&volver=${encodeURIComponent(`/admin/politicos/${politicoId}?paso=4`)}`}>
               <Plus />
               Nuevo dirigente
             </ButtonLink>
@@ -808,7 +757,7 @@ function StepReading({
                           </div>
                         </Td>
                         <Td className="text-right">
-                          <Link href={guideHref(politicoId, 3, { encuesta: survey.id })} className="text-sm font-medium text-[var(--primary)] hover:underline">
+                          <Link href={guideHref(politicoId, 2, { encuesta: survey.id })} className="text-sm font-medium text-[var(--primary)] hover:underline">
                             En la guía
                           </Link>
                           {" · "}
